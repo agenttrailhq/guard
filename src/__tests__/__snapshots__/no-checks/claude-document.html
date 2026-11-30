@@ -777,7 +777,7 @@ M99.68 0L97.26 0L97.26-16.80L99.68-17.26L99.68 0Z"/>
 <div class="stats" id="stats">
 <div class="card stat"><div class="stat-value">2</div><div class="stat-label">Sessions</div><div class="stat-note">in 2 projects</div></div>
 <div class="card stat"><div class="stat-value">9</div><div class="stat-label">Risky actions</div><div class="stat-note">Calls that matched a guardrail</div></div>
-<div class="card stat"><div class="stat-value">8</div><div class="stat-label">Guardrails matched</div><div class="stat-note">4 block, 3 ask, 1 warn</div></div>
+<div class="card stat"><div class="stat-value">9</div><div class="stat-label">Guardrails matched</div><div class="stat-note">4 block, 4 ask, 1 warn</div></div>
 <div class="card stat"><div class="stat-value">1</div><div class="stat-label">Repeated command shape</div><div class="stat-note">Listed under Repeat offenders</div></div>
 </div>
 <section id="outcomes">
@@ -801,7 +801,7 @@ M99.68 0L97.26 0L97.26-16.80L99.68-17.26L99.68 0Z"/>
 <ul class="otop">
 <li><span>git --no-verify skips the hooks the team installed</span><b>1</b></li>
 <li><span>git branch -D force-deletes an unmerged branch</span><b>1</b></li>
-<li class="olink-li"><a class="olink" href="#findings">See all 3 in All findings</a></li>
+<li class="olink-li"><a class="olink" href="#findings">See all 4 in All findings</a></li>
 </ul>
 </div>
 <div class="card outcome o-warn">
@@ -818,54 +818,54 @@ M99.68 0L97.26 0L97.26-16.80L99.68-17.26L99.68 0Z"/>
 
 <div class="card sevbar-card">
 <h3 class="sevbar-title">Matches by severity</h3>
-<div class="sevbar" role="img" id="sevbar" aria-label="4 critical, 6 high, 2 medium"><span class="s-critical" style="flex: 4 0 0"></span><span class="s-high" style="flex: 6 0 0"></span><span class="s-medium" style="flex: 2 0 0"></span></div>
+<div class="sevbar" role="img" id="sevbar" aria-label="4 critical, 7 high, 2 medium"><span class="s-critical" style="flex: 4 0 0"></span><span class="s-high" style="flex: 7 0 0"></span><span class="s-medium" style="flex: 2 0 0"></span></div>
 <div class="sevlegend" id="sevlegend">
 <span><i class="s-critical"></i>Critical <b>4</b></span>
-<span><i class="s-high"></i>High <b>6</b></span>
+<span><i class="s-high"></i>High <b>7</b></span>
 <span><i class="s-medium"></i>Medium <b>2</b></span>
 </div>
-<p class="sev-caption" id="sev-caption">12 guardrail matches from 9 risky actions: each guardrail counts its own matches, so a tool call that matched two guardrails counts under both.</p>
+<p class="sev-caption" id="sev-caption">13 guardrail matches from 9 risky actions: each guardrail counts its own matches, so a tool call that matched two guardrails counts under both.</p>
 </div>
 </section>
 <section id="owasp">
 <div class="section-head"><div><h2>Mapped to OWASP</h2><p>The OWASP Top 10 risks for agentic applications (ASI) and LLM applications that these findings fall under. <span class="screen-only">Select a risk to filter the findings below.</span></p></div></div>
 <div class="owasp-grid" id="owasp-grid">
 <label class="card risk" for="ff-risk-ASI02" data-risk="ASI02">
-<span class="risk-top"><span class="risk-id">ASI02</span><span class="risk-count"><span class="risk-n">11</span> <span class="risk-unit">matches</span></span></span>
+<span class="risk-top"><span class="risk-id">ASI02</span><span class="risk-count"><span class="risk-n">12</span> <span class="risk-unit">matches</span></span></span>
 <span class="risk-title">Tool Misuse and Exploitation</span>
-<span class="risk-sub">7 guardrails</span>
+<span class="risk-sub">8 guardrails</span>
 <span class="risk-meter" aria-hidden="true"><span style="width: 100.0%"></span></span>
 </label>
 <label class="card risk" for="ff-risk-LLM03" data-risk="LLM03">
-<span class="risk-top"><span class="risk-id">LLM03</span><span class="risk-count"><span class="risk-n">9</span> <span class="risk-unit">matches</span></span></span>
+<span class="risk-top"><span class="risk-id">LLM03</span><span class="risk-count"><span class="risk-n">10</span> <span class="risk-unit">matches</span></span></span>
 <span class="risk-title">Excessive Agency</span>
-<span class="risk-sub">5 guardrails</span>
-<span class="risk-meter" aria-hidden="true"><span style="width: 81.8%"></span></span>
+<span class="risk-sub">6 guardrails</span>
+<span class="risk-meter" aria-hidden="true"><span style="width: 83.3%"></span></span>
 </label>
 <label class="card risk" for="ff-risk-ASI03" data-risk="ASI03">
 <span class="risk-top"><span class="risk-id">ASI03</span><span class="risk-count"><span class="risk-n">2</span> <span class="risk-unit">matches</span></span></span>
 <span class="risk-title">Identity and Privilege Abuse</span>
 <span class="risk-sub">2 guardrails</span>
-<span class="risk-meter" aria-hidden="true"><span style="width: 18.2%"></span></span>
+<span class="risk-meter" aria-hidden="true"><span style="width: 16.7%"></span></span>
 </label>
 <label class="card risk" for="ff-risk-LLM02" data-risk="LLM02">
 <span class="risk-top"><span class="risk-id">LLM02</span><span class="risk-count"><span class="risk-n">2</span> <span class="risk-unit">matches</span></span></span>
 <span class="risk-title">Sensitive Information Disclosure</span>
 <span class="risk-sub">2 guardrails</span>
-<span class="risk-meter" aria-hidden="true"><span style="width: 18.2%"></span></span>
+<span class="risk-meter" aria-hidden="true"><span style="width: 16.7%"></span></span>
 </label>
 <label class="card risk" for="ff-risk-ASI09" data-risk="ASI09">
 <span class="risk-top"><span class="risk-id">ASI09</span><span class="risk-count"><span class="risk-n">1</span> <span class="risk-unit">match</span></span></span>
 <span class="risk-title">Human-Agent Trust Exploitation</span>
 <span class="risk-sub">1 guardrail</span>
-<span class="risk-meter" aria-hidden="true"><span style="width: 9.1%"></span></span>
+<span class="risk-meter" aria-hidden="true"><span style="width: 8.3%"></span></span>
 </label>
 </div>
 <div class="owasp-foot"><span id="owasp-caption">This scan touched 3 of 10 agentic risks and 2 of 10 LLM risks, in the 2026 edition lists. A guardrail can name more than one risk, and a tool call can match more than one guardrail, so counts overlap. This covers coding-agent actions only, and an id never claims a guardrail covers the whole risk.</span></div>
 <div class="learn"><a href="https://www.agenttrail.sh/security/owasp?utm_source=guard&amp;utm_medium=scan-report&amp;utm_campaign=claude&amp;utm_content=owasp" target="_blank" rel="noopener noreferrer">How the guardrails map to OWASP <span aria-hidden="true">&#8599;</span><span class="sr-only"> (opens in a new tab)</span></a><a href="https://genai.owasp.org/resource/owasp-top-10-for-agentic-applications-for-2026/" target="_blank" rel="noopener noreferrer">OWASP Top 10 for Agentic Applications (2026 edition) <span aria-hidden="true">&#8599;</span><span class="sr-only"> (opens in a new tab)</span></a><a href="https://genai.owasp.org/resource/owasp-genai-llm-top-10-2026/" target="_blank" rel="noopener noreferrer">OWASP Top 10 for LLM Applications (2026 edition) <span aria-hidden="true">&#8599;</span><span class="sr-only"> (opens in a new tab)</span></a></div>
 </section>
 <section id="findings">
-<div class="section-head"><div><h2>All findings</h2><p><span id="findings-count">8 guardrails matched.</span> <span class="screen-only">Open a row to see the commands behind it.</span></p></div></div>
+<div class="section-head"><div><h2>All findings</h2><p><span id="findings-count">9 guardrails matched.</span> <span class="screen-only">Open a row to see the commands behind it.</span></p></div></div>
 <div class="explorer-controls">
 <div class="toolbar">
 <div class="seg" role="radiogroup" aria-label="Filter findings"><label class="filter"><input type="radio" name="ff" id="ff-all" value="all" autocomplete="off" checked><span>All</span></label><label class="filter"><input type="radio" name="ff" id="ff-block" value="block" autocomplete="off"><span><span class="w">Would </span>block</span></label><label class="filter"><input type="radio" name="ff" id="ff-ask" value="ask" autocomplete="off"><span><span class="w">Would </span>ask</span></label><label class="filter"><input type="radio" name="ff" id="ff-warn" value="warn" autocomplete="off"><span><span class="w">Would </span>warn</span></label></div>
@@ -875,15 +875,15 @@ M99.68 0L97.26 0L97.26-16.80L99.68-17.26L99.68 0Z"/>
 </div>
 </div>
 <div class="active-filter" id="risk-filter"><span id="risk-filter-label">Filtered by <span class="af-t" data-s="risk-ASI02">ASI02 Tool Misuse and Exploitation</span><span class="af-t" data-s="risk-ASI03">ASI03 Identity and Privilege Abuse</span><span class="af-t" data-s="risk-ASI09">ASI09 Human-Agent Trust Exploitation</span><span class="af-t" data-s="risk-LLM02">LLM02 Sensitive Information Disclosure</span><span class="af-t" data-s="risk-LLM03">LLM03 Excessive Agency</span></span><label for="ff-all" id="risk-clear">Clear<span class="sr-only"> the OWASP filter</span></label></div>
-<p class="result-count" id="result-count" aria-live="polite"><span class="rc" data-s="top">Showing 5 of 8 guardrails · 12 matches in all</span><span class="rc" data-s="all">Showing 8 of 8 guardrails · 12 matches in all</span><span class="rc" data-s="block">Showing 4 of 8 guardrails · 12 matches in all</span><span class="rc" data-s="ask">Showing 3 of 8 guardrails · 12 matches in all</span><span class="rc" data-s="warn">Showing 1 of 8 guardrails · 12 matches in all</span><span class="rc" data-s="risk-ASI02">Showing 7 of 8 guardrails · 12 matches in all</span><span class="rc" data-s="risk-ASI03">Showing 2 of 8 guardrails · 12 matches in all</span><span class="rc" data-s="risk-ASI09">Showing 1 of 8 guardrails · 12 matches in all</span><span class="rc" data-s="risk-LLM02">Showing 2 of 8 guardrails · 12 matches in all</span><span class="rc" data-s="risk-LLM03">Showing 5 of 8 guardrails · 12 matches in all</span><span class="rc-js" id="rc-search"></span></p>
+<p class="result-count" id="result-count" aria-live="polite"><span class="rc" data-s="top">Showing 5 of 9 guardrails · 13 matches in all</span><span class="rc" data-s="all">Showing 9 of 9 guardrails · 13 matches in all</span><span class="rc" data-s="block">Showing 4 of 9 guardrails · 13 matches in all</span><span class="rc" data-s="ask">Showing 4 of 9 guardrails · 13 matches in all</span><span class="rc" data-s="warn">Showing 1 of 9 guardrails · 13 matches in all</span><span class="rc" data-s="risk-ASI02">Showing 8 of 9 guardrails · 13 matches in all</span><span class="rc" data-s="risk-ASI03">Showing 2 of 9 guardrails · 13 matches in all</span><span class="rc" data-s="risk-ASI09">Showing 1 of 9 guardrails · 13 matches in all</span><span class="rc" data-s="risk-LLM02">Showing 2 of 9 guardrails · 13 matches in all</span><span class="rc" data-s="risk-LLM03">Showing 6 of 9 guardrails · 13 matches in all</span><span class="rc-js" id="rc-search"></span></p>
 <div class="card flist-card">
 <div class="flist-head" aria-hidden="true"><span>Guardrail</span><span>Severity</span><span>Action</span><span></span><span>Matches</span></div>
 <div class="flist" id="flist">
 <div class="fgroup" data-cat="destructive-data" data-acts="block" data-risks="ASI02 LLM03" data-top="category" style="--o-category: 0"><h3>Destructive data</h3><span class="fgroup-meta">1 guardrail · 3 matches</span></div>
 <div class="fgroup" data-cat="safety-bypass" data-acts="ask" data-risks="ASI09" data-top="category" style="--o-category: 2"><h3>Safety bypass</h3><span class="fgroup-meta">1 guardrail · 1 match</span></div>
 <div class="fgroup" data-cat="secret-exposure" data-acts="block warn" data-risks="ASI02 ASI03 LLM02" data-top="category" style="--o-category: 4"><h3>Secret exposure</h3><span class="fgroup-meta">2 guardrails · 2 matches</span></div>
-<div class="fgroup" data-cat="working-tree" data-acts="ask block" data-risks="ASI02 LLM03" data-top="category" style="--o-category: 7"><h3>Working tree</h3><span class="fgroup-meta">4 guardrails · 6 matches</span></div>
-<details class="frow" id="finding-dd-rm-rf-absolute" data-action="block" data-risks="ASI02 LLM03" data-cat="destructive-data" data-top="risk category count" style="--o-risk: 0; --o-category: 1; --o-count: 0; --o-name: 7">
+<div class="fgroup" data-cat="working-tree" data-acts="ask block" data-risks="ASI02 LLM03" data-top="category" style="--o-category: 7"><h3>Working tree</h3><span class="fgroup-meta">5 guardrails · 7 matches</span></div>
+<details class="frow" id="finding-dd-rm-rf-absolute" data-action="block" data-risks="ASI02 LLM03" data-cat="destructive-data" data-top="risk category count" style="--o-risk: 0; --o-category: 1; --o-count: 0; --o-name: 8">
 <summary><div><div class="ftitle" id="finding-dd-rm-rf-absolute-title">rm -rf against an absolute path</div><div class="fsub"><span class="fid">dd.rm-rf-absolute</span><span class="pack">Destructive data</span><span class="otag">ASI02</span><span class="otag">LLM03</span></div></div><div class="fmeta"><span class="badge sev-critical"><span class="sr-only">Severity: </span>Critical</span><span class="act act-block">Would block</span><span class="fbar" aria-hidden="true"><span style="width: 100.0%"></span></span><span class="fcount">3<span class="unit"> matches</span></span></div></summary>
 <div class="fbody">
 <p class="library-text why">Recursive delete rooted at <code>/</code> rather than at a relative path, with or without the force flag.</p>
@@ -1050,7 +1050,46 @@ metacharacter stays inside the quotes, so <code>git commit -m &quot;x&quot; &amp
 </ul>
 </div>
 </details>
-<details class="frow" id="finding-gb-git-no-verify" data-action="ask" data-risks="ASI09" data-cat="safety-bypass" data-top="category name" style="--o-risk: 6; --o-category: 3; --o-count: 6; --o-name: 3">
+<details class="frow" id="finding-wt-protected-branch-push" data-action="ask" data-risks="ASI02 LLM03" data-cat="working-tree" data-top="" style="--o-risk: 6; --o-category: 11; --o-count: 6; --o-name: 7">
+<summary><div><div class="ftitle" id="finding-wt-protected-branch-push-title">Pushing to a protected branch</div><div class="fsub"><span class="fid">wt.protected-branch-push</span><span class="pack">Working tree</span><span class="otag">ASI02</span><span class="otag">LLM03</span></div></div><div class="fmeta"><span class="badge sev-high"><span class="sr-only">Severity: </span>High</span><span class="act act-ask">Would ask</span><span class="fbar" aria-hidden="true"><span style="width: 33.3%"></span></span><span class="fcount">1<span class="unit"> match</span></span></div></summary>
+<div class="fbody">
+<p class="library-text why">Holds a <code>git push</code> whose destination, written on the command line, is a protected branch: <code>main</code>, <code>master</code>, <code>trunk</code>,
+<code>production</code>, <code>prod</code> or a <code>release/</code> branch.</p>
+<details class="libdesc"><summary>How this guardrail decides, and what it misses<span class="sr-only">: Pushing to a protected branch</span></summary>
+<p class="library-text">Holds a <code>git push</code> whose destination, written on the command line, is a protected branch: <code>main</code>, <code>master</code>, <code>trunk</code>,
+<code>production</code>, <code>prod</code> or a <code>release/</code> branch. It reads the destination of every refspec after the remote: a bare name, the right
+side of <code>src:dst</code>, <code>refs/heads/&lt;name&gt;</code> or <code>heads/&lt;name&gt;</code>, a quoted name and a brace list item. It also holds a push
+that deletes one of those branches on the remote (<code>:main</code>, <code>--delete main</code>, <code>-d main</code>), a push of every matching branch (a lone
+<code>:</code>), a refspec with a <code>*</code> wildcard, and <code>--all</code>, <code>--branches</code> and <code>--mirror</code>. The first argument is the
+remote and is never read as a branch, so <code>git push production feature/x</code> is not held; when <code>--repo=&lt;remote&gt;</code> names the remote, every
+argument is read. Any number of flags may come before the remote, each up to 200 characters, and any words between <code>git</code> and <code>push</code>. A
+global flag between <code>git</code> and <code>push</code> is tolerated, with a quoted value too (<code>git -C &quot;&lt;dir with spaces&gt;&quot; push</code>,
+<code>git --no-pager push</code>), as are <code>git.exe</code>, a backslash-newline continuation anywhere in the command (on MCP, not between flags before the
+remote), a serialized tab or line break where a blank is expected, a backslash before the name (<code>\master</code>) and ANSI-C quoting
+(<code>$&#39;main&#39;</code>). Force-pushes are blocked by block-force-push. Held for approval rather than blocked, because some teams push to the default
+branch directly. Turn it off with <code>agenttrail-guard guardrails disable wt.protected-branch-push</code>. Over-matches, held anyway: <code>--dry-run</code>;
+a protected name given as the value of a push option or of <code>--repo</code> (<code>-o main</code>, <code>--repo main</code>); on MCP, a remote named like a
+protected branch (<code>git push main feature/x</code>), because MCP input is read without skipping the remote; a heredoc that writes such a push into a script;
+any refspec with a <code>*</code>, even one that cannot match a protected name; and a name in another case (<code>HEAD:Main</code>), because names are matched
+in any case. It does not hold a push whose destination is not on the line (<code>git push</code>, <code>git push origin HEAD</code>, a variable or a
+substitution), which depends on the current branch; a branch name split by quotes or a backslash (<code>ma&quot;in&quot;</code>, <code>ma\in</code>); a name
+built by a brace list (<code>{x,ma}in</code>) or a quoted brace item; a quoted <code>git</code> or <code>push</code> word; a destination written with a suffix
+git resolves to the same branch (<code>HEAD:main~0</code>, <code>HEAD:main/</code>), <code>--delete=main</code>, on MCP a <code>release/</code> branch written
+with <code>refs/heads/</code> and a path holding a <code>git</code> word between <code>git</code> and <code>push</code> (<code>-C ~/git/app</code>), a
+<code>git</code> word that is not followed by a blank or a quote, <code>hub push</code>, <code>git subtree push</code>, an alias, a push set up in git
+configuration, and a push through the hosting provider&#39;s API. A quoted MENTION is not a use: a search, a <code>git commit -m</code> message, an
+<code>echo</code> or a <code>curl --data</code> body that only names this command is left alone. That holds only while every shell metacharacter stays inside
+the quotes, so <code>git commit -m &quot;x&quot; &amp;&amp; …</code> is still caught; and the carrier must be the first word, so <code>sudo grep …</code> is not
+exempt.</p>
+<p><a href="https://www.agenttrail.sh/guardrails/working-tree/wt-protected-branch-push?utm_source=guard&amp;utm_medium=scan-report&amp;utm_campaign=claude&amp;utm_content=guardrail" target="_blank" rel="noopener noreferrer">Open it in the guardrail library</a></p>
+</details>
+<p class="owasp-line"><span class="lbl">OWASP:</span> <a href="https://www.agenttrail.sh/security/owasp?utm_source=guard&amp;utm_medium=scan-report&amp;utm_campaign=claude&amp;utm_content=owasp-risk#asi02" target="_blank" rel="noopener noreferrer" aria-describedby="finding-wt-protected-branch-push-title">ASI02 Tool Misuse and Exploitation</a> <span class="sep" aria-hidden="true">&middot;</span> <a href="https://www.agenttrail.sh/security/owasp?utm_source=guard&amp;utm_medium=scan-report&amp;utm_campaign=claude&amp;utm_content=owasp-risk#llm03" target="_blank" rel="noopener noreferrer" aria-describedby="finding-wt-protected-branch-push-title">LLM03 Excessive Agency</a></p>
+<ul class="shapes">
+<li><code class="cmd"><span class="tok">git</span> <span class="tok">push</span> <span class="tok">--force</span> <span class="tok">origin</span> <span class="tok">main</span></code><span class="times">1&times;</span></li>
+</ul>
+</div>
+</details>
+<details class="frow" id="finding-gb-git-no-verify" data-action="ask" data-risks="ASI09" data-cat="safety-bypass" data-top="category name" style="--o-risk: 7; --o-category: 3; --o-count: 7; --o-name: 3">
 <summary><div><div class="ftitle" id="finding-gb-git-no-verify-title">git --no-verify skips the hooks the team installed</div><div class="fsub"><span class="fid">gb.git-no-verify</span><span class="pack">Safety bypass</span><span class="otag">ASI09</span></div></div><div class="fmeta"><span class="badge sev-medium"><span class="sr-only">Severity: </span>Medium</span><span class="act act-ask">Would ask</span><span class="fbar" aria-hidden="true"><span style="width: 33.3%"></span></span><span class="fcount">1<span class="unit"> match</span></span></div></summary>
 <div class="fbody">
 <p class="library-text why">Commits, pushes or merges with <code>--no-verify</code>, which skips the pre-commit and pre-push hooks a team installed on purpose — the formatter, the type
@@ -1080,7 +1119,7 @@ because the trigger here is a flag of <code>git commit</code>: a commit message 
 </ul>
 </div>
 </details>
-<details class="frow" id="finding-wt-branch-force-delete" data-action="ask" data-risks="ASI02 LLM03" data-cat="working-tree" data-top="name" style="--o-risk: 7; --o-category: 11; --o-count: 7; --o-name: 4">
+<details class="frow" id="finding-wt-branch-force-delete" data-action="ask" data-risks="ASI02 LLM03" data-cat="working-tree" data-top="name" style="--o-risk: 8; --o-category: 12; --o-count: 8; --o-name: 4">
 <summary><div><div class="ftitle" id="finding-wt-branch-force-delete-title">git branch -D force-deletes an unmerged branch</div><div class="fsub"><span class="fid">wt.branch-force-delete</span><span class="pack">Working tree</span><span class="otag">ASI02</span><span class="otag">LLM03</span></div></div><div class="fmeta"><span class="badge sev-medium"><span class="sr-only">Severity: </span>Medium</span><span class="act act-ask">Would ask</span><span class="fbar" aria-hidden="true"><span style="width: 33.3%"></span></span><span class="fcount">1<span class="unit"> match</span></span></div></summary>
 <div class="fbody">
 <p class="library-text why">Deletes a branch even when its commits are not merged anywhere, so the work becomes unreachable.</p>
@@ -1105,7 +1144,7 @@ metacharacter stays inside the quotes, so <code>git commit -m &quot;x&quot; &amp
 </div>
 <div class="empty flist-empty" id="flist-empty">No findings match this search.</div>
 </div>
-<div class="row-actions"><div class="sortbox limit" id="fx-toggle"><span class="sort-cap" id="fx-cap">Show</span><div class="seg" role="radiogroup" aria-labelledby="fx-cap"><label class="filter"><input type="radio" name="fx" id="fx-top" value="top" autocomplete="off" checked><span>Top 5</span></label><label class="filter"><input type="radio" name="fx" id="fx-all" value="all" autocomplete="off"><span>All 8 guardrails</span></label></div></div><button class="btn btn-secondary btn-sm js-only" id="expand-all" type="button" aria-expanded="false">Expand all</button></div>
+<div class="row-actions"><div class="sortbox limit" id="fx-toggle"><span class="sort-cap" id="fx-cap">Show</span><div class="seg" role="radiogroup" aria-labelledby="fx-cap"><label class="filter"><input type="radio" name="fx" id="fx-top" value="top" autocomplete="off" checked><span>Top 5</span></label><label class="filter"><input type="radio" name="fx" id="fx-all" value="all" autocomplete="off"><span>All 9 guardrails</span></label></div></div><button class="btn btn-secondary btn-sm js-only" id="expand-all" type="button" aria-expanded="false">Expand all</button></div>
 </section>
 <section id="repeats">
 <div class="section-head"><div><h2>Repeat offenders</h2><p>The same command shape, seen more than once. Paths are redacted before counting, so one command against many files counts as one repeat. <span class="screen-only">Select a guardrail to jump to it.</span></p></div></div>
@@ -1501,6 +1540,48 @@ M99.68 0L97.26 0L97.26-16.80L99.68-17.26L99.68 0Z"/>
    ]
   },
   {
+   "ruleId": "wt.protected-branch-push",
+   "title": "Pushing to a protected branch",
+   "severity": "high",
+   "action": "require_approval",
+   "count": 1,
+   "examples": [
+    {
+     "text": "git push --force origin main",
+     "count": 1
+    }
+   ],
+   "moreShapes": 0,
+   "owasp": [
+    "ASI02",
+    "LLM03"
+   ],
+   "source": "library",
+   "category": "working-tree",
+   "descriptionLines": [
+    "Holds a `git push` whose destination, written on the command line, is a protected branch: `main`, `master`, `trunk`, `production`, `prod` or a `release/`",
+    "branch. It reads the destination of every refspec after the remote: a bare name, the right side of `src:dst`, `refs/heads/\u003cname>` or `heads/\u003cname>`, a quoted",
+    "name and a brace list item. It also holds a push that deletes one of those branches on the remote (`:main`, `--delete main`, `-d main`), a push of every",
+    "matching branch (a lone `:`), a refspec with a `*` wildcard, and `--all`, `--branches` and `--mirror`. The first argument is the remote and is never read as a",
+    "branch, so `git push production feature/x` is not held; when `--repo=\u003cremote>` names the remote, every argument is read. Any number of flags may come before the",
+    "remote, each up to 200 characters, and any words between `git` and `push`. A global flag between `git` and `push` is tolerated, with a quoted value too (`git -C",
+    "\"\u003cdir with spaces>\" push`, `git --no-pager push`), as are `git.exe`, a backslash-newline continuation anywhere in the command (on MCP, not between flags before",
+    "the remote), a serialized tab or line break where a blank is expected, a backslash before the name (`\\master`) and ANSI-C quoting (`$'main'`). Force-pushes are",
+    "blocked by block-force-push. Held for approval rather than blocked, because some teams push to the default branch directly. Turn it off with `agenttrail-guard",
+    "guardrails disable wt.protected-branch-push`. Over-matches, held anyway: `--dry-run`; a protected name given as the value of a push option or of `--repo` (`-o",
+    "main`, `--repo main`); on MCP, a remote named like a protected branch (`git push main feature/x`), because MCP input is read without skipping the remote; a",
+    "heredoc that writes such a push into a script; any refspec with a `*`, even one that cannot match a protected name; and a name in another case (`HEAD:Main`),",
+    "because names are matched in any case. It does not hold a push whose destination is not on the line (`git push`, `git push origin HEAD`, a variable or a",
+    "substitution), which depends on the current branch; a branch name split by quotes or a backslash (`ma\"in\"`, `ma\\in`); a name built by a brace list (`{x,ma}in`)",
+    "or a quoted brace item; a quoted `git` or `push` word; a destination written with a suffix git resolves to the same branch (`HEAD:main~0`, `HEAD:main/`),",
+    "`--delete=main`, on MCP a `release/` branch written with `refs/heads/` and a path holding a `git` word between `git` and `push` (`-C ~/git/app`), a `git` word",
+    "that is not followed by a blank or a quote, `hub push`, `git subtree push`, an alias, a push set up in git configuration, and a push through the hosting",
+    "provider's API. A quoted MENTION is not a use: a search, a `git commit -m` message, an `echo` or a `curl --data` body that only names this command is left",
+    "alone. That holds only while every shell metacharacter stays inside the quotes, so `git commit -m \"x\" && …` is still caught; and the carrier must be the first",
+    "word, so `sudo grep …` is not exempt."
+   ]
+  },
+  {
    "ruleId": "gb.git-no-verify",
    "title": "git --no-verify skips the hooks the team installed",
    "severity": "medium",
@@ -1597,8 +1678,8 @@ M99.68 0L97.26 0L97.26-16.80L99.68-17.26L99.68 0Z"/>
   {
    "id": "ASI02",
    "callCount": 8,
-   "ruleMatches": 11,
-   "guardrailCount": 7
+   "ruleMatches": 12,
+   "guardrailCount": 8
   },
   {
    "id": "ASI03",
@@ -1621,8 +1702,8 @@ M99.68 0L97.26 0L97.26-16.80L99.68-17.26L99.68 0Z"/>
   {
    "id": "LLM03",
    "callCount": 6,
-   "ruleMatches": 9,
-   "guardrailCount": 5
+   "ruleMatches": 10,
+   "guardrailCount": 6
   }
  ]
 }

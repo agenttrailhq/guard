@@ -187,6 +187,58 @@ function withoutLibraryText(json: string): string {
   return `${JSON.stringify(doc, null, 2)}\n`;
 }
 
+/**
+ * Guardrails the library gained after 0.2.6 that match a corpus here. The Claude Code corpus
+ * force-pushes to `main` (`git push --force origin main`), which `wt.protected-branch-push` also
+ * holds as a push to a protected branch. 0.4.13's output has no such finding, so before `--json` is
+ * compared it is taken out, with what it added to each OWASP group (`withoutAddedGuardrails`), and
+ * the terminal summary is compared with its one held match added to 0.4.13's totals
+ * (`withAddedGuardrails`). Every other guardrail and count is compared as it is.
+ */
+const ADDED_SINCE_GOLDEN: readonly string[] = ["wt.protected-branch-push"];
+
+/** `--json` output without the findings of {@link ADDED_SINCE_GOLDEN}, and without their counts. */
+function withoutAddedGuardrails(json: string): string {
+  const doc = JSON.parse(json) as {
+    result: {
+      findings: { ruleId: string; count: number; owasp?: string[] }[];
+      recurring: { ruleId: string }[];
+      owasp: { id: string; ruleMatches: number; guardrailCount: number }[];
+    };
+  };
+  const added = doc.result.findings.filter((f) => ADDED_SINCE_GOLDEN.includes(f.ruleId));
+  doc.result.findings = doc.result.findings.filter((f) => !ADDED_SINCE_GOLDEN.includes(f.ruleId));
+  doc.result.recurring = doc.result.recurring.filter((r) => !ADDED_SINCE_GOLDEN.includes(r.ruleId));
+  for (const finding of added) {
+    for (const group of doc.result.owasp) {
+      if (finding.owasp?.includes(group.id)) {
+        group.ruleMatches -= finding.count;
+        group.guardrailCount -= 1;
+      }
+    }
+  }
+  return `${JSON.stringify(doc, null, 2)}\n`;
+}
+
+/**
+ * 0.4.13's terminal summary for `agent` with {@link ADDED_SINCE_GOLDEN}'s matches added: for the
+ * Claude Code corpus, one more high match that would ask, listed among the rest in the report. Each
+ * line it changes must be there, so a summary that moved on in another way still fails.
+ */
+function withAddedGuardrails(agent: string, text: string): string {
+  if (agent !== "claude") return text;
+  let out = text;
+  for (const [from, to] of [
+    ["· 6 high ·", "· 7 high ·"],
+    ["· 5 would ask ·", "· 6 would ask ·"],
+    ["and 3 more in the report", "and 4 more in the report"],
+  ] as const) {
+    if (!out.includes(from)) throw new Error(`the golden summary no longer has "${from}"`);
+    out = out.replace(from, to);
+  }
+  return out;
+}
+
 /** A golden file's text. */
 const golden = (name: string): string => readFileSync(join(GOLDENS, name), "utf8");
 
@@ -227,9 +279,11 @@ describe("scan --no-checks is 0.4.13's scan, byte for byte", () => {
     expect(run.checks, "no check ran").toBe(0);
     const expected = golden(`${agent}-${mode}.stdout.txt`);
     if (mode === "json") {
-      expect(withoutLibraryText(as0413(run.stdout))).toBe(withoutLibraryText(expected));
+      expect(withoutAddedGuardrails(withoutLibraryText(as0413(run.stdout)))).toBe(
+        withoutLibraryText(expected),
+      );
     } else {
-      expect(run.stdout).toBe(expected);
+      expect(run.stdout).toBe(withAddedGuardrails(agent, expected));
     }
     const file = MODES[mode].file;
     if (file === undefined) {
@@ -257,8 +311,8 @@ describe("scan --no-checks is 0.4.13's scan, byte for byte", () => {
     const changed = run.stdout.replace('"count": 1,', '"count": 2,');
     expect(changed).not.toBe(run.stdout);
     const golden0413 = withoutLibraryText(golden("claude-json.stdout.txt"));
-    expect(withoutLibraryText(as0413(run.stdout))).toBe(golden0413);
-    expect(withoutLibraryText(as0413(changed))).not.toBe(golden0413);
+    expect(withoutAddedGuardrails(withoutLibraryText(as0413(run.stdout)))).toBe(golden0413);
+    expect(withoutAddedGuardrails(withoutLibraryText(as0413(changed)))).not.toBe(golden0413);
   });
 
   it("negative control: replacing the library's text keeps which guardrail matched", async () => {
@@ -268,7 +322,7 @@ describe("scan --no-checks is 0.4.13's scan, byte for byte", () => {
     expect(first, "the corpus matches at least one guardrail").toBeDefined();
     if (first !== undefined) first.ruleId = `${first.ruleId}-renamed`;
     const changed = `${JSON.stringify(doc, null, 2)}\n`;
-    expect(withoutLibraryText(as0413(changed))).not.toBe(
+    expect(withoutAddedGuardrails(withoutLibraryText(as0413(changed)))).not.toBe(
       withoutLibraryText(golden("claude-json.stdout.txt")),
     );
   });
