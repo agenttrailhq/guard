@@ -359,6 +359,18 @@ You get a summary in the terminal and a single self-contained
 `agenttrail-guard-report.html`, opened in your browser (`--no-open` to skip, `--out <file>`
 to choose where, `--json` for JSON only). The report loads nothing from outside itself.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/scan-report-dark.png">
+  <img src="docs/images/scan-report-light.png" width="800" alt="The top of a scan report: a headline naming how many likely-real credentials the transcripts hold, a list of what was found by kind and source with no values, counts of other checks on this machine, and the totals.">
+</picture>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/scan-report-cards-dark.png">
+  <img src="docs/images/scan-report-cards-light.png" width="800" alt="The What actually happened section: one card per category, each saying what checking found, how things stand now, and how to fix it.">
+</picture>
+
+<sub>Screenshots from a synthetic scan, rendered by `scripts/readme-screenshots.mjs`.</sub>
+
 The report opens with what Guard would have done: how many actions it would have blocked,
 asked you about, or warned on. It then lists the guardrails to fix first, the OWASP risks
 the matched guardrails name, every matched guardrail with filters (by action and by OWASP
