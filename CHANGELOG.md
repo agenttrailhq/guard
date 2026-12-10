@@ -11,6 +11,12 @@ For this package, breaking means a change to the installed hook entry (which sil
 the guard checking an existing install until it is re-approved) or a removed command or flag;
 adding a command, a flag, or support for a new agent is a feature.
 
+## [0.4.34](https://github.com/agenttrailhq/guard/compare/v0.4.33...v0.4.34) (2026-12-10)
+
+### Bug Fixes
+
+* redact IAM user, role and group names in scan reports ([184472e](https://github.com/agenttrailhq/guard/commit/184472e4cc4f3060b3a04b4341427b1d7b49c6e0))
+
 ## [0.4.33](https://github.com/agenttrailhq/guard/compare/v0.4.32...v0.4.33) (2026-11-30)
 
 ### Bug Fixes
