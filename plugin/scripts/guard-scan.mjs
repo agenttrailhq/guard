@@ -10778,6 +10778,8 @@ var REDACTION_PREFIX = "[REDACTED:";
 var NAME_PLACEHOLDER = "<name>";
 var HOST_PLACEHOLDER = "<host>";
 var USER_PLACEHOLDER = "<user>";
+var ROLE_PLACEHOLDER = "<role>";
+var GROUP_PLACEHOLDER = "<group>";
 var MESSAGE_PLACEHOLDER = "<message>";
 var COMMENT_PLACEHOLDER = "<comment>";
 var SECRET_ARG_PLACEHOLDER = `${REDACTION_PREFIX}secret:arg]`;
@@ -10813,7 +10815,9 @@ var COMMANDS = /* @__PURE__ */ new Map([
   ["gcloud", "gcp"],
   ["gsutil", "gcp"],
   ["bq", "gcp"],
-  ["firebase", "gcp"]
+  ["firebase", "gcp"],
+  ["aws", "aws"],
+  ["awslocal", "aws"]
 ]);
 var CONTAINER_KEYWORDS = /* @__PURE__ */ new Set([
   "attach",
@@ -11058,6 +11062,18 @@ var CLOUD_ID_FLAG = /(--(?:account-id|account|owner-id|account-number))(=|\s+)([
 var AWS_ARN_ACCOUNT = /(?<=\barn:aws[a-z-]*:[a-z0-9-]*:[a-z0-9-]*:)\d{12}(?![A-Za-z0-9])/g;
 var HEX_ACCOUNT = /^[0-9a-f]{32}$/i;
 var CLOUD_PROJECT_FLAGS = /* @__PURE__ */ new Set(["--project", "--project_id", "--project-id"]);
+var AWS_NAME_FLAGS = /* @__PURE__ */ new Map([
+  ["--user-name", USER_PLACEHOLDER],
+  ["--new-user-name", USER_PLACEHOLDER],
+  ["--role-name", ROLE_PLACEHOLDER],
+  ["--instance-profile-name", ROLE_PLACEHOLDER],
+  ["--group-name", GROUP_PLACEHOLDER],
+  ["--new-group-name", GROUP_PLACEHOLDER],
+  ["--policy-name", NAME_PLACEHOLDER],
+  ["--serial-number", NAME_PLACEHOLDER],
+  ["--virtual-mfa-device-name", NAME_PLACEHOLDER],
+  ["--account-alias", NAME_PLACEHOLDER]
+]);
 function redactCloudIds(text2) {
   return text2.replace(
     CLOUD_ID_ENV,
@@ -11338,6 +11354,18 @@ function classify(word, state, options) {
         return CLOUD_PROJECT_FLAGS.has(flag) ? `${flag}=${NAME_PLACEHOLDER}` : void 0;
       }
       if (CLOUD_PROJECT_FLAGS.has(word)) state.pending = { placeholder: NAME_PLACEHOLDER };
+      return void 0;
+    }
+    case "aws": {
+      const assignment = ASSIGNMENT.exec(word);
+      if (assignment !== null) {
+        const flag = assignment[1];
+        const placeholder2 = AWS_NAME_FLAGS.get(flag);
+        if (placeholder2 === void 0) return void 0;
+        return `${flag}=${replaceValue(assignment[2], placeholder2)}`;
+      }
+      const placeholder = AWS_NAME_FLAGS.get(word);
+      if (placeholder !== void 0) state.pending = { placeholder };
       return void 0;
     }
     case "git": {

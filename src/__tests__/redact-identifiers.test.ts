@@ -1,5 +1,5 @@
 // cspell:words acmecorp betaholdings clientco clientdb dbname mongosh nerdctl podman sftp
-// cspell:words tokenvalue passvalue keyvalue apivalue clientvalue mytool
+// cspell:words tokenvalue passvalue keyvalue apivalue clientvalue mytool awslocal GAHT
 // cspell:words acmeq7k2m9p4w8r1t5y6u3v0xz ACMEQ7K2M9P4W8R1T5Y6U3V0XZ
 /**
  * `core/redact-identifiers.ts` — the identifying names that are not path-shaped, and
@@ -702,5 +702,141 @@ describe("names kept readable on purpose", () => {
     ["a folder given to git -C", "git -C clientco-app status"],
   ])("%s", (_name, input) => {
     expect(redactForReport(input)).toBe(input);
+  });
+});
+
+describe("AWS IAM identity names are redacted, in every aws service", () => {
+  const CASES: readonly (readonly [string, string, string, string])[] = [
+    [
+      "a user name, spaced",
+      "aws iam create-access-key --user-name jane.doe-acmecorp",
+      "aws iam create-access-key --user-name <user>",
+      "jane.doe-acmecorp",
+    ],
+    [
+      "a user name, as --user-name=value",
+      "aws iam attach-user-policy --user-name=jane.doe-acmecorp --policy-arn <path>",
+      "aws iam attach-user-policy --user-name=<user> --policy-arn <path>",
+      "jane.doe-acmecorp",
+    ],
+    [
+      "a double-quoted user name with a space",
+      'aws iam add-user-to-group --group-name acme-admins --user-name "Jane Doe"',
+      'aws iam add-user-to-group --group-name <group> --user-name "<user>"',
+      "Jane Doe",
+    ],
+    [
+      "a single-quoted user name, in the = form",
+      "aws iam delete-login-profile --user-name='jane.doe'",
+      "aws iam delete-login-profile --user-name='<user>'",
+      "jane.doe",
+    ],
+    [
+      "a renamed user",
+      "aws iam update-user --user-name jane --new-user-name jane.doe-acmecorp",
+      "aws iam update-user --user-name <user> --new-user-name <user>",
+      "jane.doe-acmecorp",
+    ],
+    [
+      "a role name after global options",
+      "aws --profile <name> --region us-east-1 iam attach-role-policy --role-name acme-deploy --policy-arn <path>",
+      "aws --profile <name> --region us-east-1 iam attach-role-policy --role-name <role> --policy-arn <path>",
+      "acme-deploy",
+    ],
+    [
+      "an instance profile name",
+      "aws iam add-role-to-instance-profile --instance-profile-name acme-web --role-name acme-web-role",
+      "aws iam add-role-to-instance-profile --instance-profile-name <role> --role-name <role>",
+      "acme-web",
+    ],
+    [
+      "a renamed group",
+      "aws iam update-group --group-name acme-admins --new-group-name acme-owners",
+      "aws iam update-group --group-name <group> --new-group-name <group>",
+      "acme-owners",
+    ],
+    [
+      "an inline policy name",
+      "aws iam put-user-policy --user-name jane --policy-name acme-inline --policy-document <path>",
+      "aws iam put-user-policy --user-name <user> --policy-name <name> --policy-document <path>",
+      "acme-inline",
+    ],
+    [
+      "a virtual MFA device name",
+      "aws iam create-virtual-mfa-device --virtual-mfa-device-name jane-phone --outfile <path>",
+      "aws iam create-virtual-mfa-device --virtual-mfa-device-name <name> --outfile <path>",
+      "jane-phone",
+    ],
+    [
+      "an account alias",
+      "aws iam create-account-alias --account-alias acmecorp-prod",
+      "aws iam create-account-alias --account-alias <name>",
+      "acmecorp-prod",
+    ],
+    [
+      "an MFA serial outside iam",
+      "aws sts get-session-token --serial-number GAHT12345678 --token-code 123456",
+      "aws sts get-session-token --serial-number <name> --token-code [REDACTED:secret:arg]",
+      "GAHT12345678",
+    ],
+    [
+      "a role name outside iam",
+      "aws sso get-role-credentials --role-name AcmeAdmin --account-id <name>",
+      "aws sso get-role-credentials --role-name <role> --account-id <name>",
+      "AcmeAdmin",
+    ],
+    [
+      "a user name through awslocal",
+      "awslocal iam create-user --user-name jane.doe-acmecorp",
+      "awslocal iam create-user --user-name <user>",
+      "jane.doe-acmecorp",
+    ],
+    [
+      "a user name after a chained command",
+      "export AWS_REGION=us-east-1 && aws iam create-user --user-name jane.doe-acmecorp",
+      "export AWS_REGION=us-east-1 && aws iam create-user --user-name <user>",
+      "jane.doe-acmecorp",
+    ],
+  ];
+
+  it.each(CASES)("%s", (_name, input, expected, leak) => {
+    // Negative control: the name is there before the pass.
+    expect(input).toContain(leak);
+    const out = redactIdentifiers(input);
+    expect(out).toBe(expected);
+    expect(out).not.toContain(leak);
+  });
+
+  it.each(CASES)("is idempotent: %s", (_name, input) => {
+    const once = redactIdentifiers(input);
+    expect(redactIdentifiers(once)).toBe(once);
+  });
+
+  it("goes through the full composition the report uses", () => {
+    expect(redactForReport("aws iam create-access-key --user-name jane.doe-acmecorp")).toBe(
+      "aws iam create-access-key --user-name <user>",
+    );
+  });
+
+  it("keeps an aws command that names no identity as it is", () => {
+    for (const input of [
+      "aws s3 ls s3://acme-bucket --recursive",
+      "aws iam list-users --max-items 50",
+      "aws ec2 describe-instances --region us-east-1",
+    ]) {
+      expect(redactIdentifiers(input)).toBe(input);
+    }
+  });
+
+  it("does not read the flags outside an aws command", () => {
+    expect(redactIdentifiers("mytool --user-name jane.doe-acmecorp")).toBe(
+      "mytool --user-name jane.doe-acmecorp",
+    );
+    expect(redactIdentifiers("echo --role-name acme-deploy")).toBe("echo --role-name acme-deploy");
+    expect(
+      redactIdentifiers(
+        "aws iam create-user --user-name jane ; mytool --user-name jane.doe-acmecorp",
+      ),
+    ).toBe("aws iam create-user --user-name <user> ; mytool --user-name jane.doe-acmecorp");
   });
 });
