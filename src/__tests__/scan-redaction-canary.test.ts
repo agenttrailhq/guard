@@ -6,6 +6,7 @@
 // cspell:words slackcheck postgresql secretflag gitcomment
 // cspell:words DBLOGINCANARY DBGLUEDCANARY DBASSIGNCANARY PROFILECANARY INLINEPROFILECANARY
 // cspell:words FLAGPROFILECANARY dblogin dbglued dbassign awsexport awsinline awsflag awsinstance
+// cspell:words IAMUSERCANARY IAMPOLICYCANARY IAMGROUPCANARY IAMROLECANARY awsiam
 /**
  * The redaction canary corpus, as a standing regression.
  *
@@ -235,6 +236,15 @@ const CANARIES: readonly Canary[] = [
     use: cmd(`aws ec2 stop-instances --instance-ids i-${INSTANCE_HEX}`, "awsinstance"),
     tokens: [INSTANCE_HEX],
     rule: bashRule("c.awsinstance", "aws ec2 stop-instances"),
+  },
+  {
+    label: "AWS IAM user, role, group and policy names",
+    use: cmd(
+      "aws iam put-user-policy --user-name IAMUSERCANARY --policy-name IAMPOLICYCANARY --policy-document <path> && aws iam add-user-to-group --group-name=IAMGROUPCANARY --user-name 'IAMUSERCANARY' && aws iam attach-role-policy --role-name IAMROLECANARY --policy-arn <path>",
+      "awsiam",
+    ),
+    tokens: ["IAMUSERCANARY", "IAMPOLICYCANARY", "IAMGROUPCANARY", "IAMROLECANARY"],
+    rule: bashRule("c.awsiam", "aws iam put-user-policy"),
   },
 ];
 

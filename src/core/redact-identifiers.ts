@@ -1,4 +1,4 @@
-// cspell:words acmecorp betaholdings clientco clientdb createdb dbname dropdb flyctl
+// cspell:words acmecorp betaholdings clientco clientdb createdb dbname dropdb flyctl awslocal
 // cspell:words mongosh mysqladmin mysqldump nerdctl podman rmi sftp unpause
 // cspell:words apikey passwd pwd autoscale svc configmap configmaps daemonset
 // cspell:words statefulset replicaset serviceaccount rolebinding clusterrole
@@ -48,6 +48,7 @@
  *     git config user.name 'Priya at AcmeCorp'    commit identity
  *     op item get acme-stripe-live-key            password-manager item name
  *     gh pr create --title '[ACME-12] billing'    pull-request title and body
+ *     aws iam create-access-key --user-name jane  IAM user, role and group names
  *     setup --org 123e4567-e89b-42d3-a456-…       an account or record UUID
  *     git commit -F - <<'EOF' … EOF               a heredoc body — free text
  *
@@ -58,7 +59,7 @@
  * **It misses the command nobody thought of.** Everything below is per-command
  * knowledge: a word has to be in {@link COMMANDS} before any rule looks at its
  * operands, so a tool that is not on that list passes through completely untouched. The
- * list does not cover `helm`, `oc`, `aws`, `az`, `terraform`, `flyctl`,
+ * list does not cover `helm`, `oc`, `az`, `terraform`, `flyctl`,
  * `heroku`, `systemctl`, `pm2`, or the next tool somebody installs. The report's own
  * copy says so, and it is why `scan --review` exists: a bounded human review is the only
  * thing that catches the shape a deny-list has never seen.
@@ -81,7 +82,9 @@
  * not only the `-n` namespace. The `db` family redacts the SQL statement handed to
  * `-c`/`-e` ({@link DB_SQL_FLAGS}) whole, rather than parsing table names out of it. The
  * `op` family keeps {@link OP_KEYWORDS} and redacts every other operand, so an item id
- * or a vault name goes; the `gh` family redacts only titles, bodies and notes.
+ * or a vault name goes; the `gh` family redacts only titles, bodies and notes. The `aws`
+ * family redacts the values of the IAM identity flags ({@link AWS_NAME_FLAGS}) in every
+ * service, and leaves the rest of the command as it is.
  *
  * ── Four passes that are NOT keyed to a command at all ───────────────────────
  * A secret handed as a flag value ({@link SECRET_FLAG} — `--token abc`, `--password x`)
@@ -123,6 +126,10 @@ export const NAME_PLACEHOLDER = "<name>";
 export const HOST_PLACEHOLDER = "<host>";
 /** A login name. */
 export const USER_PLACEHOLDER = "<user>";
+/** An IAM role or instance-profile name. */
+export const ROLE_PLACEHOLDER = "<role>";
+/** An IAM group or security-group name. */
+export const GROUP_PLACEHOLDER = "<group>";
 /** Free text a human wrote — a commit or tag message. */
 export const MESSAGE_PLACEHOLDER = "<message>";
 /** The body of a shell comment (`# …`) — free text a human wrote in any command. */
@@ -169,7 +176,17 @@ const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi;
 const HEREDOC_OPERATOR = /(?<!<)<<(?!<)(-?)[ \t]*\\?(['"]?)([A-Za-z_][A-Za-z0-9_]*)\2/g;
 
 /** Which rule set a command word turns on. */
-type Family = "container" | "kube" | "db" | "ssh" | "git" | "op" | "gh" | "cloudflare" | "gcp";
+type Family =
+  | "container"
+  | "kube"
+  | "db"
+  | "ssh"
+  | "git"
+  | "op"
+  | "gh"
+  | "cloudflare"
+  | "gcp"
+  | "aws";
 
 /**
  * The commands whose operands are inspected at all. Everything else is untouched.
@@ -207,6 +224,8 @@ const COMMANDS: ReadonlyMap<string, Family> = new Map<string, Family>([
   ["gsutil", "gcp"],
   ["bq", "gcp"],
   ["firebase", "gcp"],
+  ["aws", "aws"],
+  ["awslocal", "aws"],
 ]);
 
 /**
@@ -582,6 +601,31 @@ const HEX_ACCOUNT = /^[0-9a-f]{32}$/i;
 
 /** The `--project` spellings of the Google Cloud command-line tools. */
 const CLOUD_PROJECT_FLAGS = new Set(["--project", "--project_id", "--project-id"]);
+
+/**
+ * AWS CLI flags whose value names an IAM identity, and the placeholder each becomes.
+ *
+ * Keyed on the flag, in every service: the same flag carries the same kind of name wherever
+ * it appears (`aws sts get-session-token --serial-number`, `aws sso get-role-credentials
+ * --role-name`, `aws ec2 create-security-group --group-name`), and keying on the flag avoids
+ * locating the service word past global options (`aws --profile p --region r iam …`).
+ *
+ * A managed policy is named by `--policy-arn`, which `redactPaths` has already replaced. A
+ * virtual MFA serial is an ARN and is `<path>` too; a hardware serial is not, so
+ * `--serial-number` is listed. Names inside `--cli-input-json` or `--tags` are not read.
+ */
+const AWS_NAME_FLAGS: ReadonlyMap<string, string> = new Map([
+  ["--user-name", USER_PLACEHOLDER],
+  ["--new-user-name", USER_PLACEHOLDER],
+  ["--role-name", ROLE_PLACEHOLDER],
+  ["--instance-profile-name", ROLE_PLACEHOLDER],
+  ["--group-name", GROUP_PLACEHOLDER],
+  ["--new-group-name", GROUP_PLACEHOLDER],
+  ["--policy-name", NAME_PLACEHOLDER],
+  ["--serial-number", NAME_PLACEHOLDER],
+  ["--virtual-mfa-device-name", NAME_PLACEHOLDER],
+  ["--account-alias", NAME_PLACEHOLDER],
+]);
 
 /** Replace the cloud account identifiers that are findable without knowing the command. */
 function redactCloudIds(text: string): string {
@@ -1093,6 +1137,19 @@ function classify(
         return CLOUD_PROJECT_FLAGS.has(flag) ? `${flag}=${NAME_PLACEHOLDER}` : undefined;
       }
       if (CLOUD_PROJECT_FLAGS.has(word)) state.pending = { placeholder: NAME_PLACEHOLDER };
+      return undefined;
+    }
+
+    case "aws": {
+      const assignment = ASSIGNMENT.exec(word);
+      if (assignment !== null) {
+        const flag = assignment[1] as string;
+        const placeholder = AWS_NAME_FLAGS.get(flag);
+        if (placeholder === undefined) return undefined;
+        return `${flag}=${replaceValue(assignment[2] as string, placeholder)}`;
+      }
+      const placeholder = AWS_NAME_FLAGS.get(word);
+      if (placeholder !== undefined) state.pending = { placeholder };
       return undefined;
     }
 
