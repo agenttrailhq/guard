@@ -21,6 +21,12 @@
  * approval" and nothing to act on: no tool to look at, no rule to change. So every message
  * names the product, says what happened, and carries the guardrail's own title and id —
  * and nothing else. It never echoes the command, the path, or anything else it judged.
+ *
+ * ── A push that names no destination ─────────────────────────────────────────
+ * `git push` pushes the current branch, which `wt.protected-branch-push` cannot see in the
+ * command text. The hook reads the branch (`core/git-branch.ts`) and passes it in; when it is
+ * protected, the rule is enabled and not allowlisted for this call, and the command has such a
+ * push (`core/implicit-push.ts`), the rule's own match is added. The branch can only ADD a match.
  */
 
 import picomatch from "picomatch";
@@ -28,6 +34,11 @@ import type { SpanContext } from "../engine/evaluator.js";
 import { createCompiledLabelMatcher } from "../engine/matchers.js";
 import { exemptionForms, pathForms } from "../engine/path-forms.js";
 import { strongestVerdict } from "../engine/verdict.js";
+import {
+  implicitPushTargets,
+  isProtectedBranch,
+  PROTECTED_BRANCH_PUSH_RULE_ID,
+} from "./implicit-push.js";
 import { COMMAND_TOO_LONG_ID, commandTooLongText } from "./long-command.js";
 import type { CompiledRule } from "./rules.js";
 import type { AllowlistEntry, GuardDecision, MappedCall, RuleMatch } from "./types.js";
@@ -125,14 +136,18 @@ function isAllowlisted(
  * Total by construction: a rule whose evaluator throws is skipped, not propagated.
  * With no channels populated (an unknown tool, a malformed payload, `WebFetch`)
  * nothing can match and the result is `allow`.
+ *
+ * `gitBranch` is the branch a push in the command that names no destination pushes, as the hook
+ * read it (`HEAD` when detached); omitted when there is no such push or it could not be read.
  */
 export function evaluateCall(
   catalog: readonly CompiledRule[],
   context: SpanContext,
   mapped: MappedCall,
   allowlist: CompiledAllowlist,
+  gitBranch?: string,
 ): GuardDecision {
-  return evaluateRules(rulesForTool(catalog, mapped.tool), context, mapped, allowlist);
+  return evaluateRules(rulesForTool(catalog, mapped.tool), context, mapped, allowlist, gitBranch);
 }
 
 /**
@@ -144,8 +159,19 @@ export function evaluateEveryRule(
   context: SpanContext,
   mapped: MappedCall,
   allowlist: CompiledAllowlist,
+  gitBranch?: string,
 ): GuardDecision {
-  return evaluateRules(catalog, context, mapped, allowlist);
+  return evaluateRules(catalog, context, mapped, allowlist, gitBranch);
+}
+
+/**
+ * Whether the catalog's rules for this call can use a branch: `wt.protected-branch-push` is among
+ * them (enabled, and for this tool). The hook reads the branch only then.
+ */
+export function wantsGitBranch(catalog: readonly CompiledRule[], tool: string): boolean {
+  return rulesForTool(catalog, tool).some(
+    (entry) => entry.rule.id === PROTECTED_BRANCH_PUSH_RULE_ID,
+  );
 }
 
 /**
@@ -200,6 +226,7 @@ function evaluateRules(
   context: SpanContext,
   mapped: MappedCall,
   allowlist: CompiledAllowlist,
+  gitBranch?: string,
 ): GuardDecision {
   const matches: RuleMatch[] = [];
   // The titles of the rules that matched, kept here rather than on `RuleMatch`: the title
@@ -218,6 +245,27 @@ function evaluateRules(
     if (matched) {
       matches.push({ ruleId: entry.rule.id, action: entry.action });
       titles.set(entry.rule.id, entry.rule.title);
+    }
+  }
+
+  // A push that names no destination, from a protected branch (see the module). It can only add
+  // a match: if working that out throws, the other rules' matches stand.
+  if (gitBranch !== undefined && isProtectedBranch(gitBranch)) {
+    try {
+      const entry = rules.find((e) => e.rule.id === PROTECTED_BRANCH_PUSH_RULE_ID);
+      const command = mapped.args.full_command;
+      if (
+        entry !== undefined &&
+        command !== undefined &&
+        !matches.some((m) => m.ruleId === PROTECTED_BRANCH_PUSH_RULE_ID) &&
+        !isAllowlisted(entry.rule.id, mapped, context, allowlist) &&
+        implicitPushTargets(command).some((push) => push.readable)
+      ) {
+        matches.push({ ruleId: entry.rule.id, action: entry.action });
+        titles.set(entry.rule.id, entry.rule.title);
+      }
+    } catch {
+      // nothing added
     }
   }
 

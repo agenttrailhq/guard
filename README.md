@@ -647,6 +647,24 @@ worse than one that names the hole.
   terminal hook, an approval is a block. `scan` reports past calls of this length under the
   same id. Long commands that are normal, such as a long commit message in a heredoc, are
   asked too; run the work as shorter commands to avoid the prompt.
+- **A push that names no destination is held by the branch it pushes.** `git push`,
+  `git push origin` and `git push origin HEAD` push the current branch, which the command text
+  does not show. For those, the hook reads `HEAD` from the repository the call runs in (the
+  payload's working folder, after any `cd` or `git -C` in the command; a linked worktree and a
+  submodule included), and holds the push under `wt.protected-branch-push` when that branch is
+  `main`, `master`, `trunk`, `prod`, `production` or a `release/` branch. It never runs git and
+  reads no configuration, so a push whose destination is set in git config (`push.default`, a
+  branch's upstream) is judged by the current branch's name.
+
+  It follows the command the way the shell would: through redirects, `{ }` groups, `if`, `while`
+  and `!`, and wrappers such as `sudo`, `env`, `time` and `timeout`. Every `cd` and checkout may
+  succeed or fail, and the push is held when any way it can run pushes a protected branch. A
+  `cd` to a folder that exists is taken to succeed, and `git checkout <name>` moves to a local
+  branch of that name unless a file of that name is there too. A destination given as a variable
+  or a substitution is not held. When the branch cannot be read (no working folder, a reftable
+  repository, a push behind `bash -c` or `eval`, a `GIT_DIR` set earlier in the command), the
+  push is decided by the guardrails alone and `events.jsonl` gets a `git-branch-unreadable` line
+  naming why. The rule's switch and allowlist apply as to any match.
 - **A hold does not prompt when your settings already allow the tool.** A guardrail set
   to `require_approval` (shown as `ask`) returns Claude Code's `ask` decision, but Claude
   Code's own `permissions.allow` rules win over a hook: if your `settings.json` allows a
