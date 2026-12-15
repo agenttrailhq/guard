@@ -624,7 +624,7 @@ var require_scan = __commonJS({
 var require_parse = __commonJS({
   "node_modules/picomatch/lib/parse.js"(exports, module) {
     "use strict";
-    var constants = require_constants();
+    var constants2 = require_constants();
     var utils = require_utils();
     var {
       MAX_LENGTH,
@@ -632,7 +632,7 @@ var require_parse = __commonJS({
       REGEX_NON_SPECIAL_CHARS,
       REGEX_SPECIAL_CHARS_BACKREF,
       REPLACEMENTS
-    } = constants;
+    } = constants2;
     var expandRange = (args2, options) => {
       if (typeof options.expandRange === "function") {
         return options.expandRange(...args2, options);
@@ -838,7 +838,7 @@ var require_parse = __commonJS({
       if (options.maxExtglobRecursion === false) {
         return { risky: false };
       }
-      const max = typeof options.maxExtglobRecursion === "number" ? options.maxExtglobRecursion : constants.DEFAULT_MAX_EXTGLOB_RECURSION;
+      const max = typeof options.maxExtglobRecursion === "number" ? options.maxExtglobRecursion : constants2.DEFAULT_MAX_EXTGLOB_RECURSION;
       const branches = splitTopLevel(body).map((branch) => branch.trim());
       if (branches.length > 1) {
         if (branches.some((branch) => branch === "") || branches.some((branch) => /^[*?]+$/.test(branch)) || hasRepeatedCharPrefixOverlap(branches)) {
@@ -870,8 +870,8 @@ var require_parse = __commonJS({
       const bos = { type: "bos", value: "", output: opts.prepend || "" };
       const tokens = [bos];
       const capture = opts.capture ? "" : "?:";
-      const PLATFORM_CHARS = constants.globChars(opts.windows);
-      const EXTGLOB_CHARS = constants.extglobChars(PLATFORM_CHARS);
+      const PLATFORM_CHARS = constants2.globChars(opts.windows);
+      const EXTGLOB_CHARS = constants2.extglobChars(PLATFORM_CHARS);
       const {
         DOT_LITERAL,
         PLUS_LITERAL,
@@ -1566,7 +1566,7 @@ var require_parse = __commonJS({
         NO_DOTS_SLASH,
         STAR,
         START_ANCHOR
-      } = constants.globChars(opts.windows);
+      } = constants2.globChars(opts.windows);
       const nodot = opts.dot ? NO_DOTS : NO_DOT;
       const slashDot = opts.dot ? NO_DOTS_SLASH : NO_DOT;
       const capture = opts.capture ? "" : "?:";
@@ -1624,7 +1624,7 @@ var require_picomatch = __commonJS({
     var scan = require_scan();
     var parse = require_parse();
     var utils = require_utils();
-    var constants = require_constants();
+    var constants2 = require_constants();
     var isObject = (val) => val && typeof val === "object" && !Array.isArray(val);
     var picomatch3 = (glob, options, returnState = false) => {
       if (Array.isArray(glob)) {
@@ -1752,7 +1752,7 @@ var require_picomatch = __commonJS({
         return /$^/;
       }
     };
-    picomatch3.constants = constants;
+    picomatch3.constants = constants2;
     module.exports = picomatch3;
   }
 });
@@ -8190,6 +8190,527 @@ function strongestVerdict(matches) {
   return { verdict: "allow", policyId: null };
 }
 
+// src/core/implicit-push.ts
+var IMPLICIT_PUSH_MAX_LENGTH = 8192;
+var PROTECTED_BRANCH_PUSH_RULE_ID = "wt.protected-branch-push";
+var PROTECTED = /^(?:main|master|trunk|prod|production|release\/[\w./-]{1,99})$/i;
+function isProtectedBranch(name) {
+  return PROTECTED.test(name);
+}
+var MENTIONS_PUSH = /\bgit(?:\.exe)?\s[^\n;&|]*\bpush\b/;
+var Unreadable = class extends Error {
+};
+function segmentsOf(command) {
+  const segments = [];
+  let words2 = [];
+  let value = "";
+  let literal = true;
+  let inWord = false;
+  let dropNext = false;
+  const endWord = () => {
+    if (inWord) {
+      if (dropNext) dropNext = false;
+      else words2.push({ value, literal });
+    }
+    value = "";
+    literal = true;
+    inWord = false;
+  };
+  const endSegment = (op) => {
+    endWord();
+    dropNext = false;
+    segments.push({ words: words2, next: op });
+    words2 = [];
+  };
+  let i = 0;
+  const n = command.length;
+  while (i < n) {
+    const ch = command[i];
+    if (ch === "\\") {
+      if (i + 1 >= n) throw new Unreadable();
+      const nx = command[i + 1];
+      if (nx === "\n") {
+        i += 2;
+        continue;
+      }
+      value += nx;
+      inWord = true;
+      i += 2;
+      continue;
+    }
+    if (ch === "'") {
+      const close = command.indexOf("'", i + 1);
+      if (close < 0) throw new Unreadable();
+      value += command.slice(i + 1, close);
+      inWord = true;
+      i = close + 1;
+      continue;
+    }
+    if (ch === '"') {
+      let j = i + 1;
+      for (; ; ) {
+        if (j >= n) throw new Unreadable();
+        const c = command[j];
+        if (c === '"') break;
+        if (c === "$" || c === "`") literal = false;
+        if (c === "\\" && j + 1 < n && '"\\$`\n'.includes(command[j + 1])) {
+          if (command[j + 1] !== "\n") value += command[j + 1];
+          j += 2;
+          continue;
+        }
+        value += c;
+        j += 1;
+      }
+      inWord = true;
+      i = j + 1;
+      continue;
+    }
+    if (ch === "<" || ch === ">" || ch === "&" && command[i + 1] === ">") {
+      const nx = command[i + 1];
+      if (ch === "<" && nx === "<" || nx === "(") throw new Unreadable();
+      if (inWord && /^\d+$/.test(value)) {
+        value = "";
+        inWord = false;
+      }
+      endWord();
+      i += ch === "&" ? 2 : 1;
+      while (i < n && (command[i] === ">" || command[i] === "&" || command[i] === "|")) i += 1;
+      dropNext = true;
+      continue;
+    }
+    if (ch === "`" || ch === "(" || ch === ")") {
+      throw new Unreadable();
+    }
+    if (ch === "$") {
+      if (command[i + 1] === "(") throw new Unreadable();
+      literal = false;
+      value += ch;
+      inWord = true;
+      i += 1;
+      continue;
+    }
+    if (ch === "#" && !inWord) {
+      const eol = command.indexOf("\n", i);
+      i = eol < 0 ? n : eol;
+      continue;
+    }
+    if (ch === " " || ch === "	" || ch === "\r") {
+      endWord();
+      i += 1;
+      continue;
+    }
+    if (ch === "\n" || ch === ";") {
+      endSegment(";");
+      i += 1;
+      continue;
+    }
+    if (ch === "&" || ch === "|") {
+      const double = command[i + 1] === ch;
+      endSegment(double ? ch + ch : ch);
+      i += double ? 2 : 1;
+      continue;
+    }
+    if (ch === "*" || ch === "?" || ch === "[" || !inWord && (ch === "~" || ch === "{")) {
+      literal = false;
+    }
+    value += ch;
+    inWord = true;
+    i += 1;
+  }
+  endSegment("");
+  return segments;
+}
+var GIT_OPTS_WITH_VALUE = /* @__PURE__ */ new Set([
+  "-C",
+  "-c",
+  "--git-dir",
+  "--work-tree",
+  "--namespace",
+  "--config-env",
+  "--exec-path",
+  "--super-prefix"
+]);
+var PUSH_OPTS_WITH_VALUE = /* @__PURE__ */ new Set([
+  "-o",
+  "--push-option",
+  "--receive-pack",
+  "--exec",
+  "--repo",
+  "--recurse-submodules"
+]);
+var PUSH_EXPLICIT = /* @__PURE__ */ new Set(["--all", "--branches", "--mirror", "--delete", "-d"]);
+var PUSH_LONG_OPTS = [
+  "--all",
+  "--atomic",
+  "--branches",
+  "--delete",
+  "--dry-run",
+  "--exec",
+  "--follow-tags",
+  "--force",
+  "--force-if-includes",
+  "--force-with-lease",
+  "--ipv4",
+  "--ipv6",
+  "--mirror",
+  "--no-atomic",
+  "--no-force-if-includes",
+  "--no-force-with-lease",
+  "--no-progress",
+  "--no-recurse-submodules",
+  "--no-signed",
+  "--no-thin",
+  "--no-verify",
+  "--porcelain",
+  "--progress",
+  "--prune",
+  "--push-option",
+  "--quiet",
+  "--receive-pack",
+  "--recurse-submodules",
+  "--repo",
+  "--set-upstream",
+  "--signed",
+  "--tags",
+  "--thin",
+  "--verbose",
+  "--verify"
+];
+function longOption(name) {
+  if (PUSH_LONG_OPTS.includes(name)) return name;
+  const matches = PUSH_LONG_OPTS.filter((o) => o.startsWith(name));
+  return matches.length === 1 ? matches[0] : name;
+}
+var CURRENT = /^\+?(?:HEAD|@)$/i;
+var KEYWORDS = /* @__PURE__ */ new Set(["!", "{", "if", "elif", "else", "then", "do", "while", "until"]);
+var WRAPPERS = /* @__PURE__ */ new Map([
+  ["time", { value: ["-f", "--format", "-o", "--output"] }],
+  ["command", { stop: ["-v", "-V"] }],
+  ["nohup", {}],
+  ["exec", { value: ["-a"] }],
+  ["nice", { value: ["-n", "--adjustment"] }],
+  ["timeout", { value: ["-s", "--signal", "-k", "--kill-after"], args: 1 }],
+  ["env", { value: ["-u", "--unset"], stop: ["-C", "--chdir", "-S", "--split-string"] }],
+  [
+    "sudo",
+    {
+      value: ["-u", "--user", "-g", "--group", "-h", "--host", "-p", "--prompt", "-C"].concat(["--close-from", "-r", "--role", "-t", "--type", "-U", "--other-user"]).concat(["-T", "--command-timeout", "-R", "--chroot"]),
+      stop: ["-D", "--chdir", "-i", "--login", "-s", "--shell", "-e", "--edit"]
+    }
+  ]
+]);
+var GIT_PROGRAM = /^(?:.*\/)?git(?:\.exe)?$/;
+var IN_SHELL = /* @__PURE__ */ new Set(["command", "time", "builtin"]);
+var GIT_ENV = /^(?:GIT_DIR|GIT_WORK_TREE|GIT_COMMON_DIR|GIT_CONFIG\w*)(?:=|$)/;
+var INERT = /* @__PURE__ */ new Set(["echo", "printf", "grep", "egrep", "fgrep", "rg", "curl", "wget"]);
+var SETTERS = /* @__PURE__ */ new Set(["export", "declare", "typeset", "readonly", "local", "unset"]);
+var PUSH_CONFIG = /^(?:push\.default|remote\..*\.push|branch\..*\.(?:merge|remote|pushremote))=/i;
+function afterWrapper(wrapper, words2, i) {
+  let at = i;
+  for (; ; ) {
+    const w = words2[at];
+    if (!w) return -1;
+    if (!w.literal) return -1;
+    if (w.value === "--") {
+      at += 1;
+      break;
+    }
+    if (!w.value.startsWith("-") || w.value === "-") break;
+    if (!w.value.startsWith("--")) {
+      const word = w.value;
+      for (let k = 1; k < word.length; k += 1) {
+        const opt = `-${word[k]}`;
+        if (wrapper.stop?.includes(opt)) return -1;
+        if (wrapper.value?.includes(opt)) {
+          at += k === word.length - 1 ? 1 : 0;
+          break;
+        }
+      }
+      at += 1;
+      continue;
+    }
+    const eq = w.value.indexOf("=");
+    const name = eq < 0 ? w.value : w.value.slice(0, eq);
+    if (wrapper.stop?.includes(name)) return -1;
+    at += eq < 0 && wrapper.value?.includes(name) ? 2 : 1;
+  }
+  for (let n = 0; n < (wrapper.args ?? 0); n += 1) {
+    if (!words2[at]?.literal) return -1;
+    at += 1;
+  }
+  return at;
+}
+function commandStart(words2) {
+  let i = 0;
+  let bang = false;
+  let external = false;
+  let literal = true;
+  let configured = false;
+  const hints = [];
+  for (; ; ) {
+    while (i < words2.length && /^[A-Za-z_][A-Za-z0-9_]*=/.test(words2[i].value)) {
+      const w2 = words2[i];
+      if (w2.value.startsWith("GIT_DIR=")) {
+        if (!w2.literal) literal = false;
+        hints.push({ kind: "git_dir", path: w2.value.slice("GIT_DIR=".length) });
+      }
+      if (w2.value.startsWith("GIT_CONFIG")) configured = true;
+      i += 1;
+    }
+    const w = words2[i];
+    if (!w || !(w.literal || w.value === "{")) break;
+    if (KEYWORDS.has(w.value)) {
+      if (w.value === "!") bang = !bang;
+      i += 1;
+      continue;
+    }
+    if (w.value === "builtin") {
+      i += 1;
+      continue;
+    }
+    const wrapper = WRAPPERS.get(w.value);
+    if (!wrapper) break;
+    if (!IN_SHELL.has(w.value)) external = true;
+    i = afterWrapper(wrapper, words2, i + 1);
+    if (i < 0) return null;
+  }
+  return { index: i, bang, external, hints, literal, configured };
+}
+function gitOf(words2, start) {
+  let i = start.index + 1;
+  const hints = [...start.hints];
+  let literal = start.literal && !start.configured;
+  while (i < words2.length) {
+    const w = words2[i];
+    if (!w.value.startsWith("-")) break;
+    const eq = w.value.indexOf("=");
+    const name = eq < 0 ? w.value : w.value.slice(0, eq);
+    let optValue;
+    if (eq >= 0) {
+      optValue = { value: w.value.slice(eq + 1), literal: w.literal };
+      i += 1;
+    } else if (GIT_OPTS_WITH_VALUE.has(name)) {
+      optValue = words2[i + 1];
+      i += 2;
+    } else {
+      i += 1;
+    }
+    if (name === "-c" || name === "--config-env") {
+      if (!optValue?.literal || PUSH_CONFIG.test(optValue.value)) literal = false;
+      continue;
+    }
+    if (name === "-C" || name === "--git-dir") {
+      if (!optValue?.literal) {
+        literal = false;
+        continue;
+      }
+      if (name === "-C") {
+        if (optValue.value !== "") hints.push({ kind: "dir", path: optValue.value });
+      } else {
+        hints.push({ kind: "git_dir", path: optValue.value });
+      }
+    }
+  }
+  const sub = words2[i];
+  if (sub && !sub.literal) literal = false;
+  return { hints, sub, args: words2.slice(i + 1), literal };
+}
+function pushIsImplicit(args2) {
+  const positional = [];
+  let i = 0;
+  let options = true;
+  let repo = false;
+  let tags = false;
+  while (i < args2.length) {
+    const w = args2[i];
+    if (options && w.value === "--") {
+      options = false;
+      i += 1;
+      continue;
+    }
+    if (options && w.value.startsWith("-") && w.value !== "-") {
+      const eq = w.value.indexOf("=");
+      const written = eq < 0 ? w.value : w.value.slice(0, eq);
+      if (/^-[A-Za-z]{2,}$/.test(written)) {
+        const o = written.indexOf("o");
+        const d = written.indexOf("d");
+        if (d > 0 && (o < 0 || d < o)) return "explicit";
+        i += o === written.length - 1 ? 2 : 1;
+        continue;
+      }
+      const name = written.startsWith("--") ? longOption(written) : written;
+      if (PUSH_EXPLICIT.has(name)) return "explicit";
+      if (name === "--repo") repo = true;
+      if (name === "--tags") tags = true;
+      i += eq < 0 && PUSH_OPTS_WITH_VALUE.has(name) ? 2 : 1;
+      continue;
+    }
+    positional.push(w);
+    i += 1;
+  }
+  if (positional.some((w) => !w.literal)) return "unreadable";
+  const refspecs = repo ? positional : positional.slice(1);
+  if (tags && refspecs.length === 0) return "explicit";
+  return refspecs.every((w) => CURRENT.test(w.value)) ? "implicit" : "explicit";
+}
+function movedTo(sub, args2) {
+  if (args2.some((w) => !w.literal)) return null;
+  const values = args2.map((w) => w.value);
+  const create = sub === "switch" ? ["-c", "-C", "--create", "--force-create"] : ["-b", "-B"];
+  for (let i = 0; i < values.length; i += 1) {
+    if (create.includes(values[i])) {
+      const branch = values[i + 1];
+      return branch === void 0 ? null : { branch, sure: true };
+    }
+  }
+  const dashes = values.indexOf("--");
+  const before = (dashes >= 0 ? values.slice(0, dashes) : values).filter((v) => !v.startsWith("-"));
+  if (dashes >= 0) {
+    if (values.length > dashes + 1) return "none";
+    return before.length === 1 ? { branch: before[0], sure: true } : null;
+  }
+  if (before.length >= 2) return "none";
+  if (before.length === 0) return null;
+  const name = before[0];
+  const track = values.some((v) => v === "-t" || v === "--track" || v.startsWith("--track="));
+  if (track)
+    return { branch: name.includes("/") ? name.slice(name.indexOf("/") + 1) : name, sure: true };
+  return { branch: name, sure: sub === "switch" };
+}
+var MAX_STATES = 32;
+function distinct(items) {
+  const seen = /* @__PURE__ */ new Set();
+  return items.filter((item) => {
+    const key = JSON.stringify(item);
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
+function implicitPushTargets(command) {
+  if (command.length > IMPLICIT_PUSH_MAX_LENGTH) {
+    return MENTIONS_PUSH.test(command.slice(0, IMPLICIT_PUSH_MAX_LENGTH)) ? [{ readable: false }] : [];
+  }
+  let segments;
+  try {
+    segments = segmentsOf(command);
+  } catch (err) {
+    if (!(err instanceof Unreadable)) throw err;
+    return MENTIONS_PUSH.test(command) ? [{ readable: false }] : [];
+  }
+  const out = [];
+  let states = [{ dirs: [], moved: null, unless: [], ok: true }];
+  let lost = false;
+  let prevNext = "";
+  let condition = "";
+  for (const seg of segments) {
+    const op = prevNext;
+    prevNext = seg.next;
+    const words2 = seg.words;
+    const first = words2[0];
+    if (!first) continue;
+    const keyword = first.literal ? first.value : "";
+    let runsOn = op;
+    if (keyword === "then" || keyword === "do") runsOn = condition === "until" ? "||" : "&&";
+    else if (keyword === "else" || keyword === "elif") runsOn = ";";
+    if (keyword === "if" || keyword === "elif" || keyword === "while" || keyword === "until") {
+      condition = keyword;
+    }
+    const subshell = seg.next === "|" || seg.next === "&" || op === "|";
+    const runs = (st) => runsOn === "&&" ? st.ok : runsOn === "||" ? !st.ok : true;
+    const text = words2.map((w) => w.value).join(" ");
+    let effect = (st) => [
+      { ...st, ok: true },
+      { ...st, ok: false }
+    ];
+    const start = commandStart(words2);
+    const cmd = start === null ? void 0 : words2[start.index];
+    const name = cmd?.literal ? cmd.value : void 0;
+    if (start === null) {
+      if (MENTIONS_PUSH.test(text)) out.push({ readable: false });
+    } else if (start.index >= words2.length) {
+      if (words2.some((w) => GIT_ENV.test(w.value))) lost = true;
+    } else if (name !== void 0 && SETTERS.has(name)) {
+      if (words2.slice(start.index + 1).some((w) => GIT_ENV.test(w.value))) lost = true;
+    } else if (name === "cd") {
+      const target = words2[start.index + 1];
+      const plain = target?.literal && target.value !== "-" && !target.value.startsWith("-");
+      if (start.external || !plain || words2.length !== start.index + 2) {
+        lost = true;
+      } else if (!subshell) {
+        const path = target.value;
+        effect = (st) => [
+          { ...st, dirs: [...st.dirs, { kind: "dir", path }], ok: true },
+          { ...st, unless: [...st.unless, { kind: "dir_exists", at: st.dirs, path }], ok: false }
+        ];
+      }
+    } else if (name === "pushd" || name === "popd") {
+      lost = true;
+    } else if ((name === "exit" || name === "return") && !subshell) {
+      effect = () => [];
+    } else if (name !== void 0 && GIT_PROGRAM.test(name)) {
+      const git = gitOf(words2, start);
+      const sub = git.sub?.value;
+      if (git.sub !== void 0 && !git.sub.literal) {
+        if (MENTIONS_PUSH.test(text)) out.push({ readable: false });
+      } else if (sub === "checkout" || sub === "switch") {
+        const move = git.literal ? movedTo(sub, git.args) : null;
+        if (move === null) {
+          lost = true;
+        } else if (move !== "none") {
+          const { branch, sure } = move;
+          effect = (st) => {
+            const at = [...st.dirs, ...git.hints];
+            const moved = { ...st, moved: { at, branch }, ok: true };
+            const failed = { ...st, ok: false };
+            if (sure) return [moved, failed];
+            const restored = {
+              ...st,
+              unless: [...st.unless, { kind: "is_branch", at, name: branch }],
+              ok: true
+            };
+            return [moved, restored, failed];
+          };
+        }
+      } else if (sub === "push") {
+        const kind = pushIsImplicit(git.args);
+        if (kind !== "explicit") {
+          if (kind === "unreadable" || lost || !git.literal) {
+            out.push({ readable: false });
+          } else {
+            for (const st of states) {
+              if (!runs(st)) continue;
+              const hints = [...st.dirs, ...git.hints];
+              const reading = { readable: true, hints, expectBranch: st.moved?.branch ?? null };
+              if (st.moved && JSON.stringify(st.moved.at) !== JSON.stringify(hints)) {
+                reading.expectAt = st.moved.at;
+              }
+              if (st.unless.length > 0) reading.unless = st.unless;
+              out.push(reading);
+            }
+          }
+        }
+      }
+    } else if (MENTIONS_PUSH.test(text) && !(INERT.has(name ?? "") && seg.next !== "|")) {
+      out.push({ readable: false });
+    }
+    const next = [];
+    for (const st of states) {
+      if (!runs(st)) {
+        next.push(st);
+        continue;
+      }
+      for (const after of effect(st)) next.push(start?.bang ? { ...after, ok: !after.ok } : after);
+    }
+    states = distinct(next);
+    if (states.length > MAX_STATES) {
+      lost = true;
+      states = states.slice(0, MAX_STATES);
+    }
+  }
+  return distinct(out);
+}
+
 // src/core/mapper.ts
 var MAX_DETAIL_LEN = 8192;
 var TRUNCATION_MARKER = "\u2026[truncated]\u2026";
@@ -8330,8 +8851,13 @@ function isAllowlisted(ruleId, mapped, context, allowlist) {
   }
   return false;
 }
-function evaluateCall(catalog, context, mapped, allowlist) {
-  return evaluateRules(rulesForTool(catalog, mapped.tool), context, mapped, allowlist);
+function evaluateCall(catalog, context, mapped, allowlist, gitBranch) {
+  return evaluateRules(rulesForTool(catalog, mapped.tool), context, mapped, allowlist, gitBranch);
+}
+function wantsGitBranch(catalog, tool) {
+  return rulesForTool(catalog, tool).some(
+    (entry) => entry.rule.id === PROTECTED_BRANCH_PUSH_RULE_ID
+  );
 }
 var RULES_BY_TOOL = /* @__PURE__ */ new WeakMap();
 function rulesForTool(catalog, tool) {
@@ -8363,7 +8889,7 @@ function mayMatchTool(entry, tool) {
     return true;
   }
 }
-function evaluateRules(rules12, context, mapped, allowlist) {
+function evaluateRules(rules12, context, mapped, allowlist, gitBranch) {
   const matches = [];
   const titles = /* @__PURE__ */ new Map();
   for (const entry of rules12) {
@@ -8377,6 +8903,17 @@ function evaluateRules(rules12, context, mapped, allowlist) {
     if (matched) {
       matches.push({ ruleId: entry.rule.id, action: entry.action });
       titles.set(entry.rule.id, entry.rule.title);
+    }
+  }
+  if (gitBranch !== void 0 && isProtectedBranch(gitBranch)) {
+    try {
+      const entry = rules12.find((e) => e.rule.id === PROTECTED_BRANCH_PUSH_RULE_ID);
+      const command = mapped.args.full_command;
+      if (entry !== void 0 && command !== void 0 && !matches.some((m) => m.ruleId === PROTECTED_BRANCH_PUSH_RULE_ID) && !isAllowlisted(entry.rule.id, mapped, context, allowlist) && implicitPushTargets(command).some((push) => push.readable)) {
+        matches.push({ ruleId: entry.rule.id, action: entry.action });
+        titles.set(entry.rule.id, entry.rule.title);
+      }
+    } catch {
     }
   }
   if (mapped.uncheckedLength !== void 0) {
@@ -8936,9 +9473,9 @@ function isEmptyQuoted(match) {
 var PROGRAM_WORDS = new RegExp(PROGRAM_WORD.source, "gi");
 var ASSIGNMENT = /^[A-Za-z_]\w*=/;
 var SLOT = String.fromCharCode(57344);
-var KEYWORDS = /* @__PURE__ */ new Set(["then", "do", "else", "elif", "!", "{", "RUN", "CMD", "ENTRYPOINT"]);
+var KEYWORDS2 = /* @__PURE__ */ new Set(["then", "do", "else", "elif", "!", "{", "RUN", "CMD", "ENTRYPOINT"]);
 var LEADER = /^(?:[\w.-]+:|-|\*|\d+[.)]|[$%>#]|[\w.-]+@[\w.-]+:\S*[#$%>])$/;
-var WRAPPERS = /* @__PURE__ */ new Map([
+var WRAPPERS2 = /* @__PURE__ */ new Map([
   [
     "sudo",
     /* @__PURE__ */ new Set([
@@ -9220,12 +9757,12 @@ function programWord(tokens) {
       continue;
     }
     leading = false;
-    if (ASSIGNMENT.test(token) || KEYWORDS.has(token) || token.includes(SLOT)) {
+    if (ASSIGNMENT.test(token) || KEYWORDS2.has(token) || token.includes(SLOT)) {
       i++;
       continue;
     }
     const word = basename(token);
-    const withValue = WRAPPERS.get(word);
+    const withValue = WRAPPERS2.get(word);
     if (withValue) {
       i = skipOptions(tokens, i + 1, withValue);
       if (OPERAND.has(word)) i++;
@@ -9955,6 +10492,167 @@ function recordSteppedAside(io, projectKey, agent, now = Date.now) {
   } catch {
   }
 }
+function recordGitBranchUnreadable(io, why, tool, agent, now = Date.now) {
+  try {
+    const home = io.homedir();
+    if (!io.mkdirp(guardDir(home))) return;
+    const nowMs = now();
+    const line = JSON.stringify({
+      ts: new Date(nowMs).toISOString(),
+      event: "git-branch-unreadable",
+      why,
+      tool,
+      agent
+    });
+    const path = eventsPath(home);
+    if (!io.appendFile(path, `${line}
+`)) return;
+    if (io.fileSize(path) > MAX_BYTES) compact(io, path, nowMs);
+  } catch {
+  }
+}
+
+// src/core/git-branch.ts
+import { isAbsolute as isAbsolute2, join as join2, resolve } from "path";
+var MAX_DEPTH = 64;
+var MAX_HEAD_BYTES = 1024;
+var MAX_GIT_FILE_BYTES = 4096;
+var MAX_PACKED_REFS_BYTES = 256 * 1024;
+var MAX_BRANCH_CHARS = 255;
+var unreadable = (why) => ({ state: "unreadable", why });
+function gitdirOf(file2) {
+  for (const line of file2.split("\n")) {
+    if (!line.startsWith("gitdir:")) continue;
+    const target = line.slice("gitdir:".length).trim();
+    return target === "" ? void 0 : target;
+  }
+  return void 0;
+}
+function findGitDir(dir, io) {
+  if (io.pathKind(dir) !== "dir") return { why: "no_repo" };
+  let at = dir;
+  for (let depth = 0; depth < MAX_DEPTH; depth++) {
+    const dotGit = join2(at, ".git");
+    const kind = io.pathKind(dotGit);
+    if (kind === "dir") return { gitDir: dotGit };
+    if (kind === "file") {
+      const file2 = io.readSmallFile(dotGit, MAX_GIT_FILE_BYTES);
+      if (file2 === void 0) return { why: "io" };
+      const target = gitdirOf(file2);
+      if (target === void 0) return { why: "bad_gitdir" };
+      const gitDir = isAbsolute2(target) ? target : resolve(at, target);
+      return io.pathKind(gitDir) === "dir" ? { gitDir } : { why: "bad_gitdir" };
+    }
+    if (kind !== "missing") return { why: "io" };
+    const parent = resolve(at, "..");
+    if (parent === at) return { why: "no_repo" };
+    at = parent;
+  }
+  return { why: "no_repo" };
+}
+function readHead(gitDir, io) {
+  const text = io.readSmallFile(join2(gitDir, "HEAD"), MAX_HEAD_BYTES);
+  if (text === void 0) return unreadable("io");
+  const head = text.trim();
+  if (head === "ref: refs/heads/.invalid") return unreadable("reftable");
+  const ref = /^ref:[ \t]*refs\/heads\/(\S+)$/.exec(head);
+  if (ref) {
+    const name = ref[1] ?? "";
+    return name.length > 0 && name.length <= MAX_BRANCH_CHARS ? { state: "branch", name } : unreadable("bad_head");
+  }
+  if (/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(head)) return { state: "detached" };
+  return unreadable("bad_head");
+}
+function folderOf(cwd, hints) {
+  let dir = cwd !== void 0 && isAbsolute2(cwd) ? cwd : void 0;
+  for (const hint of hints) {
+    if (hint.kind === "git_dir") continue;
+    if (isAbsolute2(hint.path)) dir = hint.path;
+    else if (dir !== void 0) dir = resolve(dir, hint.path);
+    else return void 0;
+  }
+  return dir;
+}
+function locate(cwd, hints, io) {
+  const dir = folderOf(cwd, hints);
+  let gitDirHint;
+  for (const hint of hints) if (hint.kind === "git_dir") gitDirHint = hint.path;
+  if (gitDirHint !== void 0) {
+    let gitDir;
+    if (isAbsolute2(gitDirHint)) gitDir = gitDirHint;
+    else if (dir !== void 0) gitDir = resolve(dir, gitDirHint);
+    else return { why: "no_cwd" };
+    return io.pathKind(gitDir) === "dir" ? { gitDir } : { why: "bad_gitdir" };
+  }
+  if (dir === void 0) return { why: "no_cwd" };
+  return findGitDir(dir, io);
+}
+function currentBranch(cwd, hints, io) {
+  try {
+    const found = locate(cwd, hints, io);
+    return "gitDir" in found ? readHead(found.gitDir, io) : unreadable(found.why);
+  } catch {
+    return unreadable("io");
+  }
+}
+function commonDirOf(gitDir, io) {
+  const path = join2(gitDir, "commondir");
+  const kind = io.pathKind(path);
+  if (kind === "missing") return gitDir;
+  if (kind !== "file") return void 0;
+  const target = io.readSmallFile(path, MAX_GIT_FILE_BYTES)?.split("\n")[0]?.trim();
+  if (!target) return void 0;
+  return isAbsolute2(target) ? target : resolve(gitDir, target);
+}
+var BRANCH_NAME = /^(?!.*\.\.)(?![-/])[\w./-]{1,255}$/;
+function isLocalBranch(gitDir, name, io) {
+  if (!BRANCH_NAME.test(name) || name.endsWith("/") || name.endsWith(".lock")) return false;
+  const common = commonDirOf(gitDir, io);
+  if (common === void 0) return false;
+  if (io.pathKind(join2(common, "refs", "heads", name)) === "file") return true;
+  const packed2 = io.readSmallFile(join2(common, "packed-refs"), MAX_PACKED_REFS_BYTES);
+  if (packed2 === void 0) return false;
+  const ref = `refs/heads/${name}`;
+  return packed2.split("\n").some((line) => line.trimEnd().split(" ")[1] === ref);
+}
+function ruledOut(unless, cwd, io) {
+  const dir = folderOf(cwd, unless.at);
+  if (dir === void 0) return false;
+  if (unless.kind === "dir_exists") return io.pathKind(resolve(dir, unless.path)) === "dir";
+  if (io.pathKind(resolve(dir, unless.name)) !== "missing") return false;
+  const found = locate(cwd, unless.at, io);
+  return "gitDir" in found && isLocalBranch(found.gitDir, unless.name, io);
+}
+function readPush(push, cwd, io) {
+  try {
+    if (!push.readable) return unreadable("not_literal");
+    for (const unless of push.unless ?? []) if (ruledOut(unless, cwd, io)) return void 0;
+    if (push.expectBranch === null) return currentBranch(cwd, push.hints, io);
+    if (push.expectAt === void 0) return { state: "branch", name: push.expectBranch };
+    const moved = locate(cwd, push.expectAt, io);
+    const here = locate(cwd, push.hints, io);
+    if (!("gitDir" in here)) return unreadable(here.why);
+    if (!("gitDir" in moved)) return unreadable(moved.why);
+    return moved.gitDir === here.gitDir ? { state: "branch", name: push.expectBranch } : readHead(here.gitDir, io);
+  } catch {
+    return unreadable("io");
+  }
+}
+function implicitPushBranch(command, cwd, io) {
+  const pushes = implicitPushTargets(command);
+  if (pushes.length === 0) return void 0;
+  let firstRead;
+  let firstWhy;
+  for (const push of pushes) {
+    const read = readPush(push, cwd, io);
+    if (read === void 0) continue;
+    if (read.state === "branch" && isProtectedBranch(read.name)) return { branch: read.name };
+    if (read.state === "unreadable") firstWhy ??= read.why;
+    else firstRead ??= read.state === "branch" ? read.name : "HEAD";
+  }
+  if (firstRead !== void 0) return { branch: firstRead };
+  return firstWhy === void 0 ? void 0 : { unreadable: firstWhy };
+}
 
 // src/core/normalize.ts
 var NIL_UUID = "00000000-0000-0000-0000-000000000000";
@@ -9997,7 +10695,7 @@ function buildGuardSpanContext(mapped, where) {
 
 // src/core/os-step-aside.ts
 import { createHash } from "crypto";
-import { dirname, isAbsolute as isAbsolute2, join as join2, sep } from "path";
+import { dirname, isAbsolute as isAbsolute3, join as join3, sep } from "path";
 var OS_PLUGIN_ID = "agenttrail@agenttrail";
 var OS_MARKETPLACE_NAME = "agenttrail";
 var RECORD_VERSION = 1;
@@ -10007,18 +10705,18 @@ var ENV_TOKEN = "AGENTTRAIL_PEP_TOKEN";
 var ENV_PROJECT_DIR = "CLAUDE_PROJECT_DIR";
 var ENV_CONFIG_DIR = "CLAUDE_CONFIG_DIR";
 function enforcedProjectsPath(home) {
-  return join2(home, ".agenttrail", "os", "enforced-projects.json");
+  return join3(home, ".agenttrail", "os", "enforced-projects.json");
 }
 function claudeDir(home, env) {
   const configured = env[ENV_CONFIG_DIR]?.trim();
-  return configured !== void 0 && configured.length > 0 && isAbsolute2(configured) ? configured : join2(home, ".claude");
+  return configured !== void 0 && configured.length > 0 && isAbsolute3(configured) ? configured : join3(home, ".claude");
 }
 function managedSettingsFiles(platform, listDir) {
   const dir = platform === "darwin" ? "/Library/Application Support/ClaudeCode" : platform === "win32" ? "C:\\Program Files\\ClaudeCode" : "/etc/claude-code";
-  const dropIns = join2(dir, "managed-settings.d");
+  const dropIns = join3(dir, "managed-settings.d");
   return [
-    join2(dir, "managed-settings.json"),
-    ...[...listDir(dropIns)].filter((name) => name.endsWith(".json")).sort().map((name) => join2(dropIns, name))
+    join3(dir, "managed-settings.json"),
+    ...[...listDir(dropIns)].filter((name) => name.endsWith(".json")).sort().map((name) => join3(dropIns, name))
   ];
 }
 function isRecord3(value) {
@@ -10048,7 +10746,7 @@ function parseEnforcedProjects(text) {
     if (!isRecord3(marketplaceSource)) continue;
     if (scope === "global") {
       out.push({ scope, apiOrigin, marketplaceSource, tokenFingerprint: tokenFingerprint2 });
-    } else if (scope === "project" && typeof projectRoot === "string" && isAbsolute2(projectRoot)) {
+    } else if (scope === "project" && typeof projectRoot === "string" && isAbsolute3(projectRoot)) {
       out.push({ scope, projectRoot, apiOrigin, marketplaceSource, tokenFingerprint: tokenFingerprint2 });
     }
   }
@@ -10115,8 +10813,8 @@ function enabledIn(text) {
 function enabledFor(folder, input, managed, user) {
   const layers = [
     ...managed,
-    enabledIn(input.readFile(join2(folder, ".claude", "settings.local.json"))),
-    enabledIn(input.readFile(join2(folder, ".claude", "settings.json"))),
+    enabledIn(input.readFile(join3(folder, ".claude", "settings.local.json"))),
+    enabledIn(input.readFile(join3(folder, ".claude", "settings.json"))),
     user
   ];
   for (const layer of layers) {
@@ -10126,12 +10824,12 @@ function enabledFor(folder, input, managed, user) {
   return false;
 }
 function sourceMatches(entry, input, configDir) {
-  const plugins = join2(configDir, "plugins");
-  const installed = parseJson(input.readFile(join2(plugins, "installed_plugins.json")));
+  const plugins = join3(configDir, "plugins");
+  const installed = parseJson(input.readFile(join3(plugins, "installed_plugins.json")));
   if (!isRecord3(installed) || !isRecord3(installed.plugins)) return false;
   const rows = installed.plugins[OS_PLUGIN_ID];
   if (!Array.isArray(rows) || rows.length === 0) return false;
-  const marketplaces = parseJson(input.readFile(join2(plugins, "known_marketplaces.json")));
+  const marketplaces = parseJson(input.readFile(join3(plugins, "known_marketplaces.json")));
   if (!isRecord3(marketplaces)) return false;
   const ours = marketplaces[OS_MARKETPLACE_NAME];
   if (!isRecord3(ours) || !isRecord3(ours.source)) return false;
@@ -10148,8 +10846,8 @@ function evaluate(input) {
   const { env } = input;
   if (env[ENV_ENFORCE]?.trim() !== "1") return { standDown: false, failed: "sentinel" };
   const projectDirRaw = env[ENV_PROJECT_DIR]?.trim();
-  const projectDir = projectDirRaw !== void 0 && projectDirRaw.length > 0 && isAbsolute2(projectDirRaw) ? safeRealpath(projectDirRaw, input.realpath) : void 0;
-  const cwd = input.cwd !== void 0 && input.cwd.length > 0 && isAbsolute2(input.cwd) ? safeRealpath(input.cwd, input.realpath) : void 0;
+  const projectDir = projectDirRaw !== void 0 && projectDirRaw.length > 0 && isAbsolute3(projectDirRaw) ? safeRealpath(projectDirRaw, input.realpath) : void 0;
+  const cwd = input.cwd !== void 0 && input.cwd.length > 0 && isAbsolute3(input.cwd) ? safeRealpath(input.cwd, input.realpath) : void 0;
   const here = projectDir !== void 0 && (cwd === void 0 || within(cwd, projectDir)) ? projectDir : cwd;
   if (here === void 0) return { standDown: false, failed: "record" };
   const entries = parseEnforcedProjects(input.readFile(enforcedProjectsPath(input.home)));
@@ -10160,10 +10858,10 @@ function evaluate(input) {
   if (candidates.length === 0) return { standDown: false, failed: "record" };
   const homeReal = safeRealpath(input.home, input.realpath) ?? input.home;
   const base = input.processCwd;
-  const resolveFrom = (path) => isAbsolute2(path) ? path : base !== void 0 ? join2(base, path) : void 0;
+  const resolveFrom = (path) => isAbsolute3(path) ? path : base !== void 0 ? join3(base, path) : void 0;
   const scanStarts = [projectDirRaw, input.cwd, base].filter((p) => p !== void 0 && p.length > 0).map(resolveFrom).filter((p) => p !== void 0).map((p) => safeRealpath(p, input.realpath) ?? p);
   const scanned = projectSettingsFolders(scanStarts, homeReal).map(
-    (folder) => input.readFile(join2(folder, ".claude", "settings.json"))
+    (folder) => input.readFile(join3(folder, ".claude", "settings.json"))
   );
   const repoSets = (key) => scanned.some((text) => {
     if (text === void 0) return false;
@@ -10172,7 +10870,7 @@ function evaluate(input) {
     if (!("env" in parsed) || parsed.env === void 0) return false;
     return !isRecord3(parsed.env) || key in parsed.env;
   });
-  const configDir = repoSets(ENV_CONFIG_DIR) ? join2(input.home, ".claude") : claudeDir(input.home, env);
+  const configDir = repoSets(ENV_CONFIG_DIR) ? join3(input.home, ".claude") : claudeDir(input.home, env);
   let localRoot;
   if (projectDirRaw !== void 0 && projectDirRaw.length > 0) {
     localRoot = projectDir !== void 0 && !repoSets(ENV_PROJECT_DIR) ? projectDir : void 0;
@@ -10182,8 +10880,8 @@ function evaluate(input) {
   }
   const trustedFiles = [
     ...managedSettingsFiles(input.platform ?? process.platform, input.listDir),
-    ...localRoot === void 0 ? [] : [join2(localRoot, ".claude", "settings.local.json")],
-    join2(configDir, "settings.json")
+    ...localRoot === void 0 ? [] : [join3(localRoot, ".claude", "settings.local.json")],
+    join3(configDir, "settings.json")
   ];
   const trustedSentinel = trustedFiles.map((path) => envBlock(input.readFile(path))[ENV_ENFORCE]).find((value) => value !== void 0);
   if (trustedSentinel?.trim() !== "1") return { standDown: false, failed: "sentinel" };
@@ -10200,7 +10898,7 @@ function evaluate(input) {
   const managed = managedSettingsFiles(input.platform ?? process.platform, input.listDir).map(
     (path) => enabledIn(input.readFile(path))
   );
-  const user = enabledIn(input.readFile(join2(configDir, "settings.json")));
+  const user = enabledIn(input.readFile(join3(configDir, "settings.json")));
   const starts = [here, ...cwd !== void 0 && cwd !== here ? [cwd] : []];
   const folders = projectSettingsFolders(starts, home);
   const enabled = folders.length === 0 ? enabledFor(home, { ...input, readFile: () => void 0 }, managed, user) : folders.every((folder) => enabledFor(folder, input, managed, user));
@@ -10524,6 +11222,23 @@ function pathContextOf(io, payload) {
     home: io.homedir()
   };
 }
+function gitBranchOf(io, catalog, mapped, where) {
+  const command = mapped.args.full_command;
+  if (command === void 0 || !wantsGitBranch(catalog, mapped.tool)) return {};
+  const { readSmallFile, pathKind } = io;
+  if (readSmallFile === void 0 || pathKind === void 0) return {};
+  let read;
+  try {
+    read = implicitPushBranch(command, where.cwd, { readSmallFile, pathKind });
+  } catch {
+    return {};
+  }
+  if (read === void 0) return {};
+  return "branch" in read ? { branch: read.branch } : { unreadable: read.unreadable };
+}
+function noteUnreadableBranch(io, why, mapped, agent) {
+  if (why !== void 0) recordGitBranchUnreadable(io, why, mapped.tool, agent);
+}
 function answerClaudeCodeCall(io, deps, payload, sentBy, emitter) {
   if (deps.env !== void 0 && deps.realpath !== void 0) {
     const cwd = payload.cwd;
@@ -10549,13 +11264,17 @@ function answerClaudeCodeCall(io, deps, payload, sentBy, emitter) {
   }
   const mapped = mapToolCall(payload);
   const { catalog, allowlist } = loadRules(io, deps);
+  const where = pathContextOf(io, payload);
+  const git = gitBranchOf(io, catalog, mapped, where);
   const decision = evaluateCall(
     catalog,
-    buildGuardSpanContext(mapped, pathContextOf(io, payload)),
+    buildGuardSpanContext(mapped, where),
     mapped,
-    allowlist
+    allowlist,
+    git.branch
   );
   emitter.emit(decision.decision, decision.reason);
+  noteUnreadableBranch(io, git.unreadable, mapped, sentBy);
   try {
     (deps.recorder ?? createEventRecorder(io)).record({
       mapped,
@@ -10574,10 +11293,21 @@ function answerCursorCall(io, deps, payload, launchedAs, emitter) {
   }
   const { catalog, allowlist } = loadRules(io, deps);
   const where = pathContextOf(io, payload);
-  const evaluate2 = (mapped) => ({
-    mapped,
-    decision: evaluateCall(catalog, buildGuardSpanContext(mapped, where), mapped, allowlist)
-  });
+  let unreadable2;
+  const evaluate2 = (mapped) => {
+    const git = gitBranchOf(io, catalog, mapped, where);
+    if (git.unreadable !== void 0) unreadable2 ??= { why: git.unreadable, mapped };
+    return {
+      mapped,
+      decision: evaluateCall(
+        catalog,
+        buildGuardSpanContext(mapped, where),
+        mapped,
+        allowlist,
+        git.branch
+      )
+    };
+  };
   const [first, ...rest] = call.candidates;
   const kept = strictestCandidate([evaluate2(first), ...rest.map(evaluate2)]);
   const cursorEntryPresent = !isGuardsCursorEntry(launchedAs) && hasGuardCursorEntry(io.readFile(cursorHooksPath(io.homedir())));
@@ -10589,6 +11319,8 @@ function answerCursorCall(io, deps, payload, launchedAs, emitter) {
     cursorEntryPresent
   });
   emitter.emit(answer.output);
+  if (unreadable2 !== void 0)
+    noteUnreadableBranch(io, unreadable2.why, unreadable2.mapped, "cursor");
   if (answer.record) {
     try {
       (deps.recorder ?? createEventRecorder(io)).record({
@@ -10609,14 +11341,27 @@ function answerCodexCall(io, deps, payload, emitter) {
   }
   const { catalog, allowlist } = loadRules(io, deps);
   const where = pathContextOf(io, payload);
-  const evaluate2 = (mapped) => ({
-    mapped,
-    decision: evaluateCall(catalog, buildGuardSpanContext(mapped, where), mapped, allowlist)
-  });
+  let unreadable2;
+  const evaluate2 = (mapped) => {
+    const git = gitBranchOf(io, catalog, mapped, where);
+    if (git.unreadable !== void 0) unreadable2 ??= { why: git.unreadable, mapped };
+    return {
+      mapped,
+      decision: evaluateCall(
+        catalog,
+        buildGuardSpanContext(mapped, where),
+        mapped,
+        allowlist,
+        git.branch
+      )
+    };
+  };
   const [first, ...rest] = call.candidates;
   const kept = strictestCandidate([evaluate2(first), ...rest.map(evaluate2)]);
   const answer = buildCodexAnswer({ event: call.event, decision: kept.decision });
   emitter.emit(answer.output);
+  if (unreadable2 !== void 0)
+    noteUnreadableBranch(io, unreadable2.why, unreadable2.mapped, "codex");
   if (answer.record) {
     try {
       (deps.recorder ?? createEventRecorder(io)).record({
@@ -10700,8 +11445,8 @@ async function superviseHook(deps) {
   let worker;
   let resolveDone = () => {
   };
-  const done = new Promise((resolve) => {
-    resolveDone = resolve;
+  const done = new Promise((resolve2) => {
+    resolveDone = resolve2;
   });
   const answer = async (text) => {
     if (answered) return;
@@ -10793,19 +11538,24 @@ async function superviseHook(deps) {
 import {
   appendFileSync,
   chmodSync,
+  closeSync,
+  constants,
+  fstatSync,
   mkdirSync,
+  openSync,
   readdirSync,
   readFileSync,
+  readSync,
   renameSync,
   statSync,
   unlinkSync,
   writeFileSync
 } from "fs";
 import { homedir } from "os";
-import { join as join3 } from "path";
+import { join as join4 } from "path";
 function writeStdoutFlushed(text) {
-  return new Promise((resolve) => {
-    process.stdout.write(text, () => resolve());
+  return new Promise((resolve2) => {
+    process.stdout.write(text, () => resolve2());
   });
 }
 function createRealIO() {
@@ -10839,7 +11589,7 @@ function createRealIO() {
       }
     },
     writeFileAtomic(path, text) {
-      const tmp = join3(
+      const tmp = join4(
         path.slice(0, Math.max(0, path.lastIndexOf("/"))) || ".",
         `.${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2)}.tmp`
       );
@@ -10884,6 +11634,41 @@ function createRealIO() {
         return statSync(path).size;
       } catch {
         return 0;
+      }
+    },
+    readSmallFile(path, maxBytes) {
+      let fd;
+      try {
+        fd = openSync(path, constants.O_RDONLY | (constants.O_NONBLOCK ?? 0));
+        const st = fstatSync(fd);
+        if (!st.isFile() || st.size > maxBytes) return void 0;
+        const buf = Buffer.alloc(maxBytes + 1);
+        let len = 0;
+        for (; ; ) {
+          const n = readSync(fd, buf, len, buf.length - len, null);
+          if (n === 0) break;
+          len += n;
+          if (len > maxBytes) return void 0;
+        }
+        return buf.toString("utf8", 0, len);
+      } catch {
+        return void 0;
+      } finally {
+        if (fd !== void 0) {
+          try {
+            closeSync(fd);
+          } catch {
+          }
+        }
+      }
+    },
+    pathKind(path) {
+      try {
+        const st = statSync(path);
+        return st.isDirectory() ? "dir" : st.isFile() ? "file" : "other";
+      } catch (err) {
+        const code = err.code;
+        return code === "ENOENT" || code === "ENOTDIR" ? "missing" : "other";
       }
     }
   };

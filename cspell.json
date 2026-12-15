@@ -140,6 +140,18 @@
     "xoxr",
     "xoxs",
     "agenttrailhq",
-    "pytest"
+    "pytest",
+    "gitdir",
+    "refspec",
+    "reftable",
+    "worktrees",
+    "nohup",
+    "NOSYSTEM",
+    "pushd",
+    "doas",
+    "caffeinate",
+    "ionice",
+    "xcrun",
+    "noglob"
   ]
 }

@@ -82,8 +82,19 @@ import {
 import { hasGuardCursorEntry } from "../core/cursor-entry.js";
 import { mapCursorCall } from "../core/cursor-mapper.js";
 import { createEmitter, type StdoutSink } from "../core/emit.js";
-import { type CompiledAllowlist, compileAllowlist, evaluateCall } from "../core/evaluate.js";
-import { createEventRecorder, type EventRecorder, recordSteppedAside } from "../core/events.js";
+import {
+  type CompiledAllowlist,
+  compileAllowlist,
+  evaluateCall,
+  wantsGitBranch,
+} from "../core/evaluate.js";
+import {
+  createEventRecorder,
+  type EventRecorder,
+  recordGitBranchUnreadable,
+  recordSteppedAside,
+} from "../core/events.js";
+import { type GitBranchUnreadable, implicitPushBranch } from "../core/git-branch.js";
 import { mapToolCall } from "../core/mapper.js";
 import { buildGuardSpanContext } from "../core/normalize.js";
 import { evaluateStepAside } from "../core/os-step-aside.js";
@@ -348,6 +359,44 @@ function pathContextOf(io: GuardIO, payload: unknown): PathContext {
 }
 
 /**
+ * The branch a shell call's push that names no destination pushes (`git push`), read from the
+ * repository the payload's `cwd` is in (`core/git-branch.ts`), for `wt.protected-branch-push`.
+ * Read only when that rule is enabled for the tool and the command has such a push. `unreadable`
+ * says why it could not be read; the caller records it after answering. Never throws: the branch
+ * can only add a hold, so a reader that fails adds nothing and the other rules decide.
+ */
+function gitBranchOf(
+  io: GuardIO,
+  catalog: readonly CompiledRule[],
+  mapped: MappedCall,
+  where: PathContext,
+): { readonly branch?: string; readonly unreadable?: GitBranchUnreadable } {
+  const command = mapped.args.full_command;
+  if (command === undefined || !wantsGitBranch(catalog, mapped.tool)) return {};
+  // Only the real IO can read a repository safely (bounded, never blocking).
+  const { readSmallFile, pathKind } = io;
+  if (readSmallFile === undefined || pathKind === undefined) return {};
+  let read: ReturnType<typeof implicitPushBranch>;
+  try {
+    read = implicitPushBranch(command, where.cwd, { readSmallFile, pathKind });
+  } catch {
+    return {};
+  }
+  if (read === undefined) return {};
+  return "branch" in read ? { branch: read.branch } : { unreadable: read.unreadable };
+}
+
+/** Record an unreadable branch, after the answer is out. Never throws. */
+function noteUnreadableBranch(
+  io: GuardIO,
+  why: GitBranchUnreadable | undefined,
+  mapped: MappedCall,
+  agent: AgentSource,
+): void {
+  if (why !== undefined) recordGitBranchUnreadable(io, why, mapped.tool, agent);
+}
+
+/**
  * The Claude Code path: Claude Code's payload, answered with Claude Code's output.
  *
  * A throw from here reaches `runHook`, which answers that the call was not checked.
@@ -394,14 +443,18 @@ function answerClaudeCodeCall(
 
   const { catalog, allowlist } = loadRules(io, deps);
 
+  const where = pathContextOf(io, payload);
+  const git = gitBranchOf(io, catalog, mapped, where);
   const decision = evaluateCall(
     catalog,
-    buildGuardSpanContext(mapped, pathContextOf(io, payload)),
+    buildGuardSpanContext(mapped, where),
     mapped,
     allowlist,
+    git.branch,
   );
 
   emitter.emit(decision.decision, decision.reason);
+  noteUnreadableBranch(io, git.unreadable, mapped, sentBy);
 
   // Recording is best-effort and must never change the decision. The emit above
   // has already happened, so even a throw here cannot alter what Claude Code sees.
@@ -451,10 +504,21 @@ function answerCursorCall(
 
   const { catalog, allowlist } = loadRules(io, deps);
   const where = pathContextOf(io, payload);
-  const evaluate = (mapped: MappedCall): EvaluatedCandidate => ({
-    mapped,
-    decision: evaluateCall(catalog, buildGuardSpanContext(mapped, where), mapped, allowlist),
-  });
+  let unreadable: { why: GitBranchUnreadable; mapped: MappedCall } | undefined;
+  const evaluate = (mapped: MappedCall): EvaluatedCandidate => {
+    const git = gitBranchOf(io, catalog, mapped, where);
+    if (git.unreadable !== undefined) unreadable ??= { why: git.unreadable, mapped };
+    return {
+      mapped,
+      decision: evaluateCall(
+        catalog,
+        buildGuardSpanContext(mapped, where),
+        mapped,
+        allowlist,
+        git.branch,
+      ),
+    };
+  };
 
   // A `Grep` can have two candidates. The stricter verdict is answered, and logged once.
   const [first, ...rest] = call.candidates;
@@ -474,6 +538,8 @@ function answerCursorCall(
     cursorEntryPresent,
   });
   emitter.emit(answer.output);
+  if (unreadable !== undefined)
+    noteUnreadableBranch(io, unreadable.why, unreadable.mapped, "cursor");
 
   // As on the Claude Code path: after the answer is out, best-effort, never fatal.
   if (answer.record) {
@@ -523,10 +589,21 @@ function answerCodexCall(
   const { catalog, allowlist } = loadRules(io, deps);
   // A patch's paths are relative to the session's working folder.
   const where = pathContextOf(io, payload);
-  const evaluate = (mapped: MappedCall): EvaluatedCandidate => ({
-    mapped,
-    decision: evaluateCall(catalog, buildGuardSpanContext(mapped, where), mapped, allowlist),
-  });
+  let unreadable: { why: GitBranchUnreadable; mapped: MappedCall } | undefined;
+  const evaluate = (mapped: MappedCall): EvaluatedCandidate => {
+    const git = gitBranchOf(io, catalog, mapped, where);
+    if (git.unreadable !== undefined) unreadable ??= { why: git.unreadable, mapped };
+    return {
+      mapped,
+      decision: evaluateCall(
+        catalog,
+        buildGuardSpanContext(mapped, where),
+        mapped,
+        allowlist,
+        git.branch,
+      ),
+    };
+  };
 
   // A patch naming several files has one candidate each. The strictest verdict is
   // answered, and logged once — as a `Grep`'s two candidates are on the Cursor path.
@@ -535,6 +612,8 @@ function answerCodexCall(
 
   const answer = buildCodexAnswer({ event: call.event, decision: kept.decision });
   emitter.emit(answer.output);
+  if (unreadable !== undefined)
+    noteUnreadableBranch(io, unreadable.why, unreadable.mapped, "codex");
 
   // As on the other paths: after the answer is out, best-effort, never fatal.
   if (answer.record) {

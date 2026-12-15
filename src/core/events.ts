@@ -360,3 +360,36 @@ export function recordSteppedAside(
     /* recording is never a reason to change what the hook answered */
   }
 }
+
+/**
+ * Record that the branch of a push that names no destination (`git push`) could not be read, as
+ * one `events.jsonl` line: `{ ts, event: "git-branch-unreadable", why, tool, agent }`. `why` is
+ * one of `core/git-branch.ts`'s reasons; the line has no command and no rule, so
+ * `parseDecisionLog` skips it and decision counts are unchanged. The push was decided by the rules
+ * alone. Written after the answer, like every record. Never throws.
+ */
+export function recordGitBranchUnreadable(
+  io: GuardIO,
+  why: string,
+  tool: string,
+  agent: AgentSource,
+  now: () => number = Date.now,
+): void {
+  try {
+    const home = io.homedir();
+    if (!io.mkdirp(guardDir(home))) return;
+    const nowMs = now();
+    const line = JSON.stringify({
+      ts: new Date(nowMs).toISOString(),
+      event: "git-branch-unreadable",
+      why,
+      tool,
+      agent,
+    });
+    const path = eventsPath(home);
+    if (!io.appendFile(path, `${line}\n`)) return;
+    if (io.fileSize(path) > MAX_BYTES) compact(io, path, nowMs);
+  } catch {
+    /* recording is never a reason to change what the hook answered */
+  }
+}

@@ -24,9 +24,14 @@
 import {
   appendFileSync,
   chmodSync,
+  closeSync,
+  constants,
+  fstatSync,
   mkdirSync,
+  openSync,
   readdirSync,
   readFileSync,
+  readSync,
   renameSync,
   statSync,
   unlinkSync,
@@ -87,6 +92,14 @@ export interface GuardIO {
    * to compact" rather than triggering a rewrite of a file we cannot measure.
    */
   fileSize(path: string): number;
+  /**
+   * A small regular file's text: `undefined` when it is missing, not a regular file (a folder, a
+   * FIFO, a device), larger than `maxBytes`, or unreadable. Never blocks on the open. For files
+   * the repository a call runs in controls (`core/git-branch.ts`), which may be anything.
+   */
+  readSmallFile?(path: string, maxBytes: number): string | undefined;
+  /** What is at `path`, following links: `missing` only when nothing is; `other` when unsure. */
+  pathKind?(path: string): "dir" | "file" | "missing" | "other";
 }
 
 /**
@@ -193,6 +206,46 @@ export function createRealIO(): GuardIO {
         return statSync(path).size;
       } catch {
         return 0;
+      }
+    },
+
+    readSmallFile(path: string, maxBytes: number): string | undefined {
+      // One non-blocking open: a FIFO can't stall it, and the type and size checks and the read
+      // all see the same file, never more than the cap.
+      let fd: number | undefined;
+      try {
+        fd = openSync(path, constants.O_RDONLY | (constants.O_NONBLOCK ?? 0));
+        const st = fstatSync(fd);
+        if (!st.isFile() || st.size > maxBytes) return undefined;
+        const buf = Buffer.alloc(maxBytes + 1);
+        let len = 0;
+        for (;;) {
+          const n = readSync(fd, buf, len, buf.length - len, null);
+          if (n === 0) break;
+          len += n;
+          if (len > maxBytes) return undefined;
+        }
+        return buf.toString("utf8", 0, len);
+      } catch {
+        return undefined;
+      } finally {
+        if (fd !== undefined) {
+          try {
+            closeSync(fd);
+          } catch {
+            /* nothing to do */
+          }
+        }
+      }
+    },
+
+    pathKind(path: string): "dir" | "file" | "missing" | "other" {
+      try {
+        const st = statSync(path);
+        return st.isDirectory() ? "dir" : st.isFile() ? "file" : "other";
+      } catch (err) {
+        const code = (err as { code?: unknown }).code;
+        return code === "ENOENT" || code === "ENOTDIR" ? "missing" : "other";
       }
     },
   };
