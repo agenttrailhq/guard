@@ -28,7 +28,7 @@ Works with **Claude Code**, **Cursor**, and **Codex CLI**. Local, free, and no a
 
 [AgentTrail Guard](https://www.agenttrail.sh/agenttrail-guard) is a free, open-source CLI
 that connects to your coding agent's hooks and checks every tool call that reaches them
-against [74 inspectable guardrails](#what-guard-catches) before it runs. Guard can block a
+against [79 inspectable guardrails](#what-guard-catches) before it runs. Guard can block a
 matching call, send it to you for approval, or record it as a warning, depending on the
 agent. When nothing matches, your agent's normal permission flow continues.
 
@@ -181,18 +181,18 @@ $ agenttrail-guard guardrails show wt.reset-hard
 
 ## What Guard catches
 
-Guard ships with **74 guardrails across 11 packs**. Packs are named for the harm they
-prevent, not the technique used to spot it. By default, 13 guardrails block, 50 ask, and
-11 warn.
+Guard ships with **79 guardrails across 11 packs**. Packs are named for the harm they
+prevent, not the technique used to spot it. By default, 13 guardrails block, 54 ask, and
+12 warn.
 
 | Pack | Rules | Representative examples | Defaults |
 | --- | ---: | --- | --- |
-| `working-tree` | 9 | `git reset --hard`, `git clean -fd`, force-push, `rm -rf` | 5 block, 4 ask |
-| `destructive-data` | 8 | `rm -rf` on an absolute path, dropping a database, destructive SQL, deleting Docker volumes | 5 block, 3 ask |
+| `working-tree` | 10 | `git reset --hard`, `git clean -fd`, force-push, a push to a protected branch, `rm -rf` | 5 block, 5 ask |
+| `destructive-data` | 10 | `rm -rf` on an absolute path, dropping a database, destructive SQL, SQL writes with no `WHERE`, deleting Docker volumes | 5 block, 5 ask |
 | `prod-infra` | 8 | `terraform apply -auto-approve`, `kubectl delete`, Helm uninstall or rollback, production config edits | 8 ask |
-| `secret-exposure` | 10 | Reading `.env` or credential files, printing tokens, hard-coded secrets in commands, public bucket ACLs | 1 block, 4 ask, 5 warn |
-| `rce-supply-chain` | 6 | Piping `curl` into a shell, running code from a URL, TLS verification off, a redirected registry | 1 block, 5 ask |
-| `safety-bypass` | 7 | `--no-verify`, admin merges past branch protection, disabling hooks, erasing shell history | 6 ask, 1 warn |
+| `secret-exposure` | 10 | Reading `.env` or credential files, printing tokens, hard-coded secrets in commands, public bucket ACLs | 1 block, 3 ask, 6 warn |
+| `rce-supply-chain` | 7 | Piping `curl` into a shell, running decoded text as a command, running code from a URL, TLS verification off, a redirected registry | 1 block, 6 ask |
+| `safety-bypass` | 8 | `--no-verify`, admin merges past branch protection, disabling hooks or Guard itself, erasing shell history | 7 ask, 1 warn |
 | `privilege-supply-chain` | 6 | `sudo` writes, `chmod 777`, IAM grants, publishing packages, new dependencies | 5 ask, 1 warn |
 | `file-scope` | 4 | Writes to system directories, git internals, CI definitions, the agent's own config | 4 ask |
 | `agent-context` | 6 | Editing agent instructions or memory, adding MCP servers, installing skills, turning off approvals | 6 ask |
@@ -252,7 +252,7 @@ untouched. Review the pattern `status` suggests before applying it.
 ```console
 $ agenttrail-guard guardrails allow require-approval-rm-rf "rm -rf ./tmp"
 Allowlisted. require-approval-rm-rf no longer matches "rm -rf ./tmp".
-The guardrail still fires on everything else, and the other 73 guardrails are unchanged.
+The guardrail still fires on everything else, and the other 78 guardrails are unchanged.
 ```
 
 It refuses a pattern broad enough to disable the rule quietly:
@@ -809,7 +809,7 @@ it can ask for, and what happens before you approve it. Everything below is meas
 - **An approval becomes a block.** Codex parses a hook that asks for human approval,
   marks the hook run as failed, and **runs the action anyway**, so asking would be the
   same as saying nothing. The guard therefore refuses a call it would have held on
-  Claude Code, and says in the reason that a person has to approve it. 50 of the 74
+  Claude Code, and says in the reason that a person has to approve it. 54 of the 79
   bundled guardrails ask rather than block, so this is the difference you will meet
   most often. Downgrade any of them in `~/.agenttrail/guard/config.json`, or with
   `guardrails set-action <id> warn`, if a block is too strong for your work.
