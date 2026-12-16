@@ -25852,7 +25852,7 @@ async function verifyScan(input) {
 }
 
 // src/core/version.ts
-var VERSION = "0.4.36";
+var VERSION = "0.4.37";
 
 // src/commands/agent-choice.ts
 function chosenAgent(value) {

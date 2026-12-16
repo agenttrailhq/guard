@@ -11913,7 +11913,7 @@ function captureCrash(err, deps) {
 var scrubSecrets = scrubText;
 
 // src/core/version.ts
-var VERSION = "0.4.36";
+var VERSION = "0.4.37";
 
 // src/hook-worker.ts
 function isHookWorker() {
