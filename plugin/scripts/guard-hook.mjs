@@ -1851,7 +1851,7 @@ function detectAgent(payload) {
 import { homedir as homedir2 } from "os";
 import { Worker } from "worker_threads";
 
-// node_modules/@agenttrail/guardrails/dist/chunk-ERAKYTTX.js
+// node_modules/@agenttrail/guardrails/dist/chunk-IERUEWWH.js
 var SHELL_AND_MCP = "{Bash,PowerShell,mcp__*}";
 var CURLY = "\u2018-\u201F";
 var OUTSIDE = `[^"'|;&\`$<>()\\n\\r\\\\${CURLY}]`;
@@ -6972,8 +6972,8 @@ var tiTestFileDelete = {
     ]
   }
 };
-var SED2 = "(?:^|[\\s;&|(])sed\\s(?=[^|&]*\\s(?:-[a-z]*i|--in-place)\\S*(?:\\s|$))[^|&]*?";
-var PERL2 = "(?:^|[\\s;&|(])perl\\s(?=[^|&]*\\s-[a-z0-9]*i\\S*(?:\\s|$))[^|&]*?";
+var SED2 = "(?:^|[\\s;&|(])sed\\s(?=(?:[^|&]*\\s)?(?:-[a-z]*i|--in-place)\\S*(?:\\s|$))[^|&]*?";
+var PERL2 = "(?:^|[\\s;&|(])perl\\s(?=(?:[^|&]*\\s)?-[a-z0-9]*i\\S*(?:\\s|$))[^|&]*?";
 var MARKERS = [
   "(?:\\.(?:skip|todo|only)\\(|\\bx(?:it|describe|test)\\()",
   "(?:@pytest\\.mark\\.(?:skip|skipif|xfail)|@unittest\\.skip)",
