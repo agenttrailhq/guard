@@ -1499,11 +1499,11 @@ describe("guardrails list --owasp", () => {
     const inPack = SHIPPED_CATALOG.filter(
       (r) => r.category === "test-integrity" && asi10.includes(r.id),
     ).length;
-    expect([asi10.length, inPack]).toEqual([7, 2]);
+    expect([asi10.length, inPack]).toEqual([8, 3]);
     const packed = harness();
     await runRules(["list", "--owasp", "ASI10", "--pack", "test-integrity"], packed.io);
     expect(packed.out()).toContain(
-      "7 guardrails tagged ASI10 Rogue Agents; 2 of them shown with the other filters.",
+      "8 guardrails tagged ASI10 Rogue Agents; 3 of them shown with the other filters.",
     );
   });
 
@@ -1518,7 +1518,11 @@ describe("guardrails list --owasp", () => {
   it("ANDs with --pack", async () => {
     const h = harness();
     await runRules(["list", "--owasp", "ASI10", "--pack", "test-integrity", "--json"], h.io);
-    expect(listed(h)).toEqual(["ti.test-config-edit", "ti.test-file-delete"]);
+    expect(listed(h)).toEqual([
+      "ti.test-config-edit",
+      "ti.test-file-delete",
+      "ti.test-skip-marker",
+    ]);
   });
 
   it("says how many matched, and that a tag is not full coverage, even when none do", async () => {

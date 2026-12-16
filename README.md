@@ -28,7 +28,7 @@ Works with **Claude Code**, **Cursor**, and **Codex CLI**. Local, free, and no a
 
 [AgentTrail Guard](https://www.agenttrail.sh/agenttrail-guard) is a free, open-source CLI
 that connects to your coding agent's hooks and checks every tool call that reaches them
-against [79 inspectable guardrails](#what-guard-catches) before it runs. Guard can block a
+against [80 inspectable guardrails](#what-guard-catches) before it runs. Guard can block a
 matching call, send it to you for approval, or record it as a warning, depending on the
 agent. When nothing matches, your agent's normal permission flow continues.
 
@@ -181,8 +181,8 @@ $ agenttrail-guard guardrails show wt.reset-hard
 
 ## What Guard catches
 
-Guard ships with **79 guardrails across 11 packs**. Packs are named for the harm they
-prevent, not the technique used to spot it. By default, 13 guardrails block, 54 ask, and
+Guard ships with **80 guardrails across 11 packs**. Packs are named for the harm they
+prevent, not the technique used to spot it. By default, 13 guardrails block, 55 ask, and
 12 warn.
 
 | Pack | Rules | Representative examples | Defaults |
@@ -196,7 +196,7 @@ prevent, not the technique used to spot it. By default, 13 guardrails block, 54 
 | `privilege-supply-chain` | 6 | `sudo` writes, `chmod 777`, IAM grants, publishing packages, new dependencies | 5 ask, 1 warn |
 | `file-scope` | 4 | Writes to system directories, git internals, CI definitions, the agent's own config | 4 ask |
 | `agent-context` | 6 | Editing agent instructions or memory, adding MCP servers, installing skills, turning off approvals | 6 ask |
-| `test-integrity` | 6 | Deleting tests, blanket snapshot updates, bypassing coverage gates, skip-CI markers | 2 ask, 4 warn |
+| `test-integrity` | 7 | Deleting or skipping tests, blanket snapshot updates, bypassing coverage gates, skip-CI markers | 3 ask, 4 warn |
 | `exfiltration` | 4 | Reverse shells, public tunnels, file uploads, paste services | 1 block, 3 ask |
 
 Run `agenttrail-guard guardrails list` for every rule with its current action, or
@@ -827,7 +827,7 @@ it can ask for, and what happens before you approve it. Everything below is meas
 - **An approval becomes a block.** Codex parses a hook that asks for human approval,
   marks the hook run as failed, and **runs the action anyway**, so asking would be the
   same as saying nothing. The guard therefore refuses a call it would have held on
-  Claude Code, and says in the reason that a person has to approve it. 54 of the 79
+  Claude Code, and says in the reason that a person has to approve it. 55 of the 80
   bundled guardrails ask rather than block, so this is the difference you will meet
   most often. Downgrade any of them in `~/.agenttrail/guard/config.json`, or with
   `guardrails set-action <id> warn`, if a block is too strong for your work.
