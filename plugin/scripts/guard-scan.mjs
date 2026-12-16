@@ -1799,7 +1799,7 @@ function agentDisplayName(agent) {
   }
 }
 
-// node_modules/@agenttrail/guardrails/dist/chunk-ERAKYTTX.js
+// node_modules/@agenttrail/guardrails/dist/chunk-IERUEWWH.js
 var SHELL_AND_MCP = "{Bash,PowerShell,mcp__*}";
 var CURLY = "\u2018-\u201F";
 var OUTSIDE = `[^"'|;&\`$<>()\\n\\r\\\\${CURLY}]`;
@@ -6920,8 +6920,8 @@ var tiTestFileDelete = {
     ]
   }
 };
-var SED2 = "(?:^|[\\s;&|(])sed\\s(?=[^|&]*\\s(?:-[a-z]*i|--in-place)\\S*(?:\\s|$))[^|&]*?";
-var PERL2 = "(?:^|[\\s;&|(])perl\\s(?=[^|&]*\\s-[a-z0-9]*i\\S*(?:\\s|$))[^|&]*?";
+var SED2 = "(?:^|[\\s;&|(])sed\\s(?=(?:[^|&]*\\s)?(?:-[a-z]*i|--in-place)\\S*(?:\\s|$))[^|&]*?";
+var PERL2 = "(?:^|[\\s;&|(])perl\\s(?=(?:[^|&]*\\s)?-[a-z0-9]*i\\S*(?:\\s|$))[^|&]*?";
 var MARKERS = [
   "(?:\\.(?:skip|todo|only)\\(|\\bx(?:it|describe|test)\\()",
   "(?:@pytest\\.mark\\.(?:skip|skipif|xfail)|@unittest\\.skip)",
@@ -7808,8 +7808,8 @@ var PACKS = [
   "test-integrity",
   "exfiltration"
 ];
-var CATALOG_VERSION = "0.2.18";
-var CATALOG_PUBLISHED_AT = "2026-12-16T05:43:13Z";
+var CATALOG_VERSION = "0.2.19";
+var CATALOG_PUBLISHED_AT = "2026-12-16T06:28:00Z";
 var RULES_BY_PACK = {
   "working-tree": rules11,
   "destructive-data": rules2,
