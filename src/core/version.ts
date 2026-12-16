@@ -11,4 +11,4 @@
  */
 
 /** Kept in step with package.json by `cli.test.ts`. */
-export const VERSION = "0.4.35";
+export const VERSION = "0.4.36";
