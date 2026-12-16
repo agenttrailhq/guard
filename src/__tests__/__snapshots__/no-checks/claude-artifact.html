@@ -1062,11 +1062,12 @@ branch directly. Turn it off with <code>agenttrail-guard guardrails disable wt.p
 a protected name given as the value of a push option or of <code>--repo</code> (<code>-o main</code>, <code>--repo main</code>); on MCP, a remote named like a
 protected branch (<code>git push main feature/x</code>), because MCP input is read without skipping the remote; a heredoc that writes such a push into a script;
 any refspec with a <code>*</code>, even one that cannot match a protected name; and a name in another case (<code>HEAD:Main</code>), because names are matched
-in any case. It does not hold a push whose destination is not on the line (<code>git push</code>, <code>git push origin HEAD</code>, a variable or a
-substitution), which depends on the current branch; a branch name split by quotes or a backslash (<code>ma&quot;in&quot;</code>, <code>ma\in</code>); a name
-built by a brace list (<code>{x,ma}in</code>) or a quoted brace item; a quoted <code>git</code> or <code>push</code> word; a destination written with a suffix
-git resolves to the same branch (<code>HEAD:main~0</code>, <code>HEAD:main/</code>), <code>--delete=main</code>, on MCP a <code>release/</code> branch written
-with <code>refs/heads/</code> and a path holding a <code>git</code> word between <code>git</code> and <code>push</code> (<code>-C ~/git/app</code>), a
+in any case. A push whose destination is not on the line (<code>git push</code>, <code>git push origin</code>, <code>git push origin HEAD</code>) pushes the
+current branch, which this pattern cannot see: the hook holds it by reading the branch checked out in the repository. It does not hold a destination given as a
+variable or a substitution; a branch name split by quotes or a backslash (<code>ma&quot;in&quot;</code>, <code>ma\in</code>); a name built by a brace list
+(<code>{x,ma}in</code>) or a quoted brace item; a quoted <code>git</code> or <code>push</code> word; a destination written with a suffix git resolves to the
+same branch (<code>HEAD:main~0</code>, <code>HEAD:main/</code>), <code>--delete=main</code>, on MCP a <code>release/</code> branch written with
+<code>refs/heads/</code> and a path holding a <code>git</code> word between <code>git</code> and <code>push</code> (<code>-C ~/git/app</code>), a
 <code>git</code> word that is not followed by a blank or a quote, <code>hub push</code>, <code>git subtree push</code>, an alias, a push set up in git
 configuration, and a push through the hosting provider&#39;s API. A quoted MENTION is not a use: a search, a <code>git commit -m</code> message, an
 <code>echo</code> or a <code>curl --data</code> body that only names this command is left alone. That holds only while every shell metacharacter stays inside
