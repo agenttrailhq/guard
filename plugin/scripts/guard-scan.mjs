@@ -8328,7 +8328,11 @@ function lengthIfCut(s) {
   return s.length > MAX_DETAIL_LEN ? { uncheckedLength: s.length } : {};
 }
 function withCommandText(mapped, text2) {
-  return { tool: mapped.tool, args: { ...mapped.args, full_command: text2 } };
+  return {
+    tool: mapped.tool,
+    args: { ...mapped.args, full_command: text2 },
+    ...mapped.serializedInput === true ? { serializedInput: true } : {}
+  };
 }
 function capEnd(s) {
   return s.length > MAX_DETAIL_LEN ? s.slice(0, MAX_DETAIL_LEN) : s;
@@ -10388,10 +10392,36 @@ function isJsonObject(text2) {
     return false;
   }
 }
+function repeatsTopLevelKey(text2) {
+  const seen = /* @__PURE__ */ new Set();
+  let depth = 0;
+  let i = 0;
+  while (i < text2.length) {
+    const c = text2[i];
+    if (c === '"') {
+      let j = i + 1;
+      while (j < text2.length && text2[j] !== '"') j += text2[j] === "\\" ? 2 : 1;
+      const quoted2 = text2.slice(i, j + 1);
+      i = j + 1;
+      if (depth !== 1) continue;
+      while (i < text2.length && /\s/.test(text2[i])) i++;
+      if (text2[i] !== ":") continue;
+      const key = JSON.parse(quoted2);
+      if (seen.has(key)) return true;
+      seen.add(key);
+      continue;
+    }
+    if (c === "{" || c === "[") depth++;
+    else if (c === "}" || c === "]") depth--;
+    i++;
+  }
+  return false;
+}
 function mcpTextsOf(tool, input) {
   const texts = mcpCommandTexts(tool, input);
-  if (texts.length > 0) return texts.map(({ text: text2 }) => text2);
-  return isJsonObject(input) ? [] : [input];
+  if (texts.some(({ whole }) => whole)) return texts.map(({ text: text2 }) => text2);
+  if (!isJsonObject(input) || repeatsTopLevelKey(input)) return [input];
+  return texts.map(({ text: text2 }) => text2);
 }
 function commandTextContexts(context) {
   const { span } = context;
@@ -13735,7 +13765,8 @@ function decisionKey(mapped) {
     mapped.tool,
     command ?? null,
     path ?? null,
-    mapped.uncheckedLength ?? null
+    mapped.uncheckedLength ?? null,
+    mapped.serializedInput === true
   ]);
 }
 function exportDecisions(catalog, allowlist, since) {

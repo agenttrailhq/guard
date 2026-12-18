@@ -53,6 +53,16 @@ describe("mapper — the channel table", () => {
   });
 });
 
+describe("mapper — serializedInput marks only the input the mapper serialized", () => {
+  it("is set on an mcp__ call and left off an MCP__ name and a shell call", () => {
+    const map = (tool_name: string) =>
+      mapToolCall({ tool_name, tool_input: { command: "ls" } } as never).serializedInput;
+    expect(map("mcp__x__y")).toBe(true);
+    expect(map("MCP__x__y")).toBeUndefined();
+    expect(map("Bash")).toBeUndefined();
+  });
+});
+
 describe("mapper — Grep and Glob reach files, so they map to file_path", () => {
   it.each([
     ["Grep with a folder and a glob", { path: "/repo", glob: "*.env" }, "/repo/*.env"],

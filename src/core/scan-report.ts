@@ -479,11 +479,13 @@ function decisionKey(mapped: MappedCall): string | undefined {
   if ((command?.length ?? 0) + (path?.length ?? 0) > MAX_CACHED_INPUT) return undefined;
   // The length the cap cut the command from is part of what the call IS: two calls that
   // share their first `MAX_DETAIL_LEN` characters, one of them longer, get different verdicts.
+  // So is whether the mapper serialized the input: the same text is read per field or whole.
   return JSON.stringify([
     mapped.tool,
     command ?? null,
     path ?? null,
     mapped.uncheckedLength ?? null,
+    mapped.serializedInput === true,
   ]);
 }
 

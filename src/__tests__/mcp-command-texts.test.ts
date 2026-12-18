@@ -1,4 +1,4 @@
-// cspell:words EXAMPL supabase
+// cspell:words EXAMPL ommand supabase
 /**
  * An MCP call through the shipped catalog: command rules read only the fields a tool runs, each
  * on its own, and `content` rules read the whole input.
@@ -381,6 +381,13 @@ describe("through the hook entry, a call is read by what its mapper did, not by 
     expect(await cursorHook("MCP:run", [{ command: "rm -rf /" }])).toBe("deny");
     expect(await cursorHook("MCP:run", '\ufeff{"command":"rm -rf /"}')).toBe("deny");
     expect(await cursorHook("MCP:send_message", "rm -rf /")).toBe("deny");
+  });
+
+  it("Cursor: a raw input that names a key twice is read whole", async () => {
+    expect(await cursorHook("MCP:run", '{"command":"rm -rf /","command":"ls"}')).toBe("deny");
+    expect(await cursorHook("MCP:run", '{"command":"rm -rf /","command":""}')).toBe("deny");
+    expect(await cursorHook("MCP:run", '{"command":"rm -rf /","\\u0063ommand":"ls"}')).toBe("deny");
+    expect(await cursorHook("MCP:run", '{"command":"ls","command":"ls -la"}')).toBe("none");
   });
 
   it("Claude Code: an MCP input that is an array is read whole", async () => {

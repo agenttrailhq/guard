@@ -339,7 +339,9 @@ tool the library does not map), a field name in another case (`Command`), a comm
 an object or inside an array, and a SQL tool the library does not map (`run` or `exec` with a
 `query` field). To keep such a server covered, hold it by name
 (`"label": "mcp__<server>__*"`, which reads the whole input), or add `"channel": "content"` to
-the condition.
+the condition. On Cursor's hook every MCP call is labelled `mcp__cursor__<tool>`, whatever its
+server, so a server's name does not reach a label there: use `"channel": "content"`, or
+`"label": "mcp__cursor__*"` for every MCP call Cursor makes.
 
 Validate it against Guard's own evaluator, then add it:
 

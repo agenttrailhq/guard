@@ -102,16 +102,50 @@ function isJsonObject(text: string): boolean {
 }
 
 /**
- * The command texts of an MCP call's serialized input: `mcpCommandTexts`, or, when that finds
- * none in text that is not a JSON object (a plain string, an array, a BOM-led object), the
- * whole text. Such an input has no fields to tell a message from a command, so it is read as
- * the command it may be, as it was before the split. Empty only for a JSON object with no field
- * that runs.
+ * Does the JSON object `text` name one top-level key more than once? `JSON.parse` keeps the last
+ * value, so `{"command":"rm -rf /","command":"ls"}` would read as `ls`. A mapper's serialized
+ * object never repeats a key; only a raw string can. Keys are compared decoded, so an escaped
+ * spelling of a key is the same key. `text` must already parse as a JSON object.
+ */
+function repeatsTopLevelKey(text: string): boolean {
+  const seen = new Set<string>();
+  let depth = 0;
+  let i = 0;
+  while (i < text.length) {
+    const c = text[i];
+    if (c === '"') {
+      let j = i + 1;
+      while (j < text.length && text[j] !== '"') j += text[j] === "\\" ? 2 : 1;
+      const quoted = text.slice(i, j + 1);
+      i = j + 1;
+      if (depth !== 1) continue;
+      while (i < text.length && /\s/.test(text[i] as string)) i++;
+      if (text[i] !== ":") continue;
+      const key = JSON.parse(quoted) as string;
+      if (seen.has(key)) return true;
+      seen.add(key);
+      continue;
+    }
+    if (c === "{" || c === "[") depth++;
+    else if (c === "}" || c === "]") depth--;
+    i++;
+  }
+  return false;
+}
+
+/**
+ * The command texts of an MCP call's serialized input: `mcpCommandTexts`, or the whole text when
+ * its fields cannot be told apart. That is text that is not a JSON object (a plain string, an
+ * array, a BOM-led object), which has no fields to tell a message from a command, and an object
+ * that names a key twice, where the field read would be only the last of its values. Such an
+ * input is read as the command it may be, as it was before the split. Empty only for a JSON
+ * object with no field that runs.
  */
 export function mcpTextsOf(tool: string, input: string): readonly string[] {
   const texts = mcpCommandTexts(tool, input);
-  if (texts.length > 0) return texts.map(({ text }) => text);
-  return isJsonObject(input) ? [] : [input];
+  if (texts.some(({ whole }) => whole)) return texts.map(({ text }) => text);
+  if (!isJsonObject(input) || repeatsTopLevelKey(input)) return [input];
+  return texts.map(({ text }) => text);
 }
 
 /**
