@@ -1271,9 +1271,12 @@ function cmdRemove(io: SetupIO, flags: Flags, files: Files, deps: RulesDeps, id:
 
 /** Run one fixture through the guard's own evaluator. Returns whether the rule matched. */
 function fixtureMatches(rule: GuardRule, fixture: { tool: string; text: string; file: boolean }) {
+  // An MCP fixture's text is the call's serialized input, as the mapper would give it.
+  const serialized = !fixture.file && fixture.tool.startsWith("mcp__");
   const mapped: MappedCall = {
     tool: fixture.tool,
     args: fixture.file ? { file_path: fixture.text } : { full_command: fixture.text },
+    ...(serialized ? { serializedInput: true as const } : {}),
   };
   const decision = evaluateCall(
     compileCatalog([rule]),

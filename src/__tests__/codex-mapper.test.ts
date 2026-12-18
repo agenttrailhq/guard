@@ -275,6 +275,7 @@ describe("MCP calls", () => {
         {
           tool: "mcp__github__create_issue",
           args: { full_command: '{"title":"x","body":"y"}' },
+          serializedInput: true,
         },
       ],
     });

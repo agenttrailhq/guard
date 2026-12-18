@@ -213,7 +213,14 @@ export function mapCodexCall(payload: CodexHookPayload): CodexCall | undefined {
     const raw = safeStringify(input);
     return {
       event,
-      candidates: [{ tool, args: { full_command: capMiddle(raw) }, ...lengthIfCut(raw) }],
+      candidates: [
+        {
+          tool,
+          args: { full_command: capMiddle(raw) },
+          ...lengthIfCut(raw),
+          serializedInput: true,
+        },
+      ],
     };
   }
 

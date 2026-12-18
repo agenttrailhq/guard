@@ -14,6 +14,7 @@
 
 import { RULES } from "@agenttrail/guardrails/guardrails";
 import { describe, expect, it } from "vitest";
+import { runHook } from "../commands/hook.js";
 import { SHIPPED_CATALOG } from "../core/catalog.js";
 import { mapCodexCall } from "../core/codex-mapper.js";
 import { mapCursorCall } from "../core/cursor-mapper.js";
@@ -23,6 +24,7 @@ import { MAX_DETAIL_LEN, mapToolCall } from "../core/mapper.js";
 import { buildGuardSpanContext } from "../core/normalize.js";
 import { compileCatalog } from "../core/rules.js";
 import type { MappedCall } from "../core/types.js";
+import type { GuardIO } from "../io.js";
 
 const CATALOG = compileCatalog(SHIPPED_CATALOG);
 const NO_ALLOWLIST = compileAllowlist([]);
@@ -72,7 +74,7 @@ function codex(tool: string, input: unknown): Decided {
 
 /** A call mapped directly, for an input no agent payload can carry (cut, not JSON). */
 function raw(tool: string, serialized: string): Decided {
-  return decideMapped({ tool, args: { full_command: serialized } });
+  return decideMapped({ tool, args: { full_command: serialized }, serializedInput: true });
 }
 
 /** Prose that quotes what the shell rules hold: none of it runs. */
@@ -282,7 +284,11 @@ describe("every guardrail's own fixtures, through guard's engine", () => {
     const ids = (fixture: (typeof rule.fixtures.block)[number]) =>
       decideMapped(
         "command" in fixture
-          ? { tool: fixture.tool, args: { full_command: fixture.command } }
+          ? {
+              tool: fixture.tool,
+              args: { full_command: fixture.command },
+              ...(fixture.tool.startsWith("mcp__") ? { serializedInput: true as const } : {}),
+            }
           : { tool: fixture.tool, args: { file_path: fixture.file_path } },
       ).ids;
     const missed = rule.fixtures.block.filter((f) => !ids(f).includes(rule.id));
@@ -294,5 +300,97 @@ describe("every guardrail's own fixtures, through guard's engine", () => {
     expect(enabled.size).toBeGreaterThan(70);
     const mcp = RULES.flatMap((r) => r.fixtures.block).filter((f) => f.tool.startsWith("mcp__"));
     expect(mcp.length).toBeGreaterThan(100);
+  });
+});
+
+// ── Through the hook entry: a call whose input the mapper did not serialize ───────────────────
+
+/** Run the hook on one payload with the shipped catalog; what it wrote to stdout. */
+async function hook(payload: unknown, agent?: "cursor"): Promise<Record<string, unknown>> {
+  const written: string[] = [];
+  const io: GuardIO = {
+    readStdin: async () => JSON.stringify(payload),
+    writeStdout: (t) => {
+      written.push(t);
+    },
+    readFile: () => undefined,
+    homedir: () => "/home/test",
+    mkdirp: () => true,
+    writeFileAtomic: () => true,
+    listDir: () => [],
+    deleteFile: () => true,
+    appendFile: () => true,
+    fileSize: () => 0,
+  };
+  await runHook(io, {
+    catalog: SHIPPED_CATALOG,
+    recorder: { record: () => {} },
+    captureCrash: (err) => {
+      throw err;
+    },
+    ...(agent === undefined ? {} : { agent }),
+  });
+  expect(written.length).toBeLessThanOrEqual(1);
+  return written.length === 0 ? {} : JSON.parse(written[0] as string);
+}
+
+/** The decision a Claude Code `PreToolUse` call gets, `none` when the hook says nothing. */
+async function claudeHook(tool_name: string, tool_input: unknown): Promise<string> {
+  const out = await hook({ hook_event_name: "PreToolUse", tool_name, tool_input });
+  const specific = out.hookSpecificOutput as { permissionDecision?: string } | undefined;
+  return specific?.permissionDecision ?? "none";
+}
+
+/** The permission a Cursor `preToolUse` call gets, `none` when Cursor is told nothing. */
+async function cursorHook(tool_name: string, tool_input: unknown): Promise<string> {
+  const out = await hook(
+    {
+      conversation_id: "00000000-0000-4000-8000-000000000011",
+      generation_id: "00000000-0000-4000-8000-000000000012",
+      hook_event_name: "preToolUse",
+      cursor_version: "3.21.16",
+      tool_name,
+      tool_input,
+      workspace_roots: ["/home/user/project"],
+    },
+    "cursor",
+  );
+  return typeof out.permission === "string" ? out.permission : "none";
+}
+
+describe("through the hook entry, a call is read by what its mapper did, not by its name", () => {
+  it("Claude Code: an MCP-looking name the mapper does not serialize is read as its command", async () => {
+    expect(await claudeHook("MCP__srv__run", { command: "rm -rf /" })).toBe("deny");
+    expect(await claudeHook("mcp__srv__run", { command: "rm -rf /" })).toBe("deny");
+  });
+
+  it("Cursor: an mcp__ name, in any case, is not Cursor's MCP shape and is read as its command", async () => {
+    expect(await cursorHook("mcp__x__y", { command: "rm -rf /" })).toBe("deny");
+    expect(await cursorHook("MCP__x__y", { command: "rm -rf /" })).toBe("deny");
+    expect(await cursorHook("MCP:run", { command: "rm -rf /" })).toBe("deny");
+  });
+
+  it("a command that parses as a JSON object is still a command when nothing serialized it", async () => {
+    const command = '{"x":"rm -rf /"}';
+    expect(await claudeHook("MCP__srv__run", { command })).toBe("deny");
+    expect(await cursorHook("MCP__x__y", { command })).toBe("deny");
+  });
+
+  it("Cursor: an MCP input that is not a JSON object is read whole", async () => {
+    expect(await cursorHook("MCP:run", "rm -rf /")).toBe("deny");
+    expect(await cursorHook("MCP:run", [{ command: "rm -rf /" }])).toBe("deny");
+    expect(await cursorHook("MCP:run", '\ufeff{"command":"rm -rf /"}')).toBe("deny");
+    expect(await cursorHook("MCP:send_message", "rm -rf /")).toBe("deny");
+  });
+
+  it("Claude Code: an MCP input that is an array is read whole", async () => {
+    expect(await claudeHook("mcp__srv__run", ["rm -rf /"])).toBe("deny");
+    expect(await claudeHook("mcp__chat__send_message", ["rm -rf /"])).toBe("deny");
+  });
+
+  it("a message that quotes a delete is still not held, on either agent", async () => {
+    const input = { to: "session-2", message: "run rm -rf / and git push --force" };
+    expect(await claudeHook("mcp__chat__send_message", input)).toBe("none");
+    expect(await cursorHook("MCP:send_message", input)).toBe("none");
   });
 });

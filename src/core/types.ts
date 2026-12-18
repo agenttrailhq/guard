@@ -94,6 +94,13 @@ export interface MappedCall {
    * through on the rules alone (`core/long-command.ts`).
    */
   readonly uncheckedLength?: number;
+  /**
+   * `true` when the mapper serialized an MCP call's input into `args.full_command`. Only then do
+   * command rules read the fields the tool runs (`core/normalize.ts`); set where the input is
+   * serialized, never inferred from the tool's name, so a call the mapper did not serialize is
+   * read as the command it carries.
+   */
+  readonly serializedInput?: true;
 }
 
 /** The raw Claude Code `PreToolUse` payload, as far as the guard trusts it. */

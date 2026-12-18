@@ -173,6 +173,7 @@ export function mapCursorCall(payload: CursorHookPayload): CursorCall | undefine
         tool: `mcp__cursor__${cursorTool.slice(MCP_PREFIX.length)}`,
         args: { full_command: capMiddle(raw) },
         ...lengthIfCut(raw),
+        serializedInput: true,
       },
     ]);
   }

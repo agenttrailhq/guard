@@ -8352,6 +8352,7 @@ function mapToolCall(payload) {
   const input = payload.tool_input !== null && typeof payload.tool_input === "object" ? payload.tool_input : {};
   const args2 = {};
   let command;
+  let serialized = false;
   if (SHELL_TOOLS.has(tool)) {
     if (typeof input.command === "string") command = input.command;
     if (command !== void 0) args2.full_command = capEnd(command);
@@ -8367,12 +8368,18 @@ function mapToolCall(payload) {
   } else if (tool.startsWith("mcp__")) {
     command = safeStringify(input);
     args2.full_command = capMiddle(command);
+    serialized = true;
   } else {
     if (typeof input.command === "string") command = input.command;
     if (command !== void 0) args2.full_command = capEnd(command);
     if (typeof input.file_path === "string") args2.file_path = input.file_path;
   }
-  return { tool, args: args2, ...command === void 0 ? {} : lengthIfCut(command) };
+  return {
+    tool,
+    args: args2,
+    ...command === void 0 ? {} : lengthIfCut(command),
+    ...serialized ? { serializedInput: true } : {}
+  };
 }
 
 // src/core/codex-mapper.ts
@@ -9234,7 +9241,8 @@ function mcpCall(group, toolName2, args2) {
   return {
     tool: `mcp__${stringOr(group)}__${stringOr(toolName2)}`,
     args: { full_command: capMiddle(raw) },
-    ...lengthIfCut(raw)
+    ...lengthIfCut(raw),
+    serializedInput: true
   };
 }
 function globCandidates(folder, glob) {
@@ -10362,8 +10370,8 @@ var EPOCH = "1970-01-01T00:00:00.000Z";
 function normalizePathSeparators(path) {
   return path.replace(/\\/g, "/");
 }
-function normalizeSpanAttributes(attributes, label) {
-  if (isMcpTool(label) && attributes.full_command !== void 0) {
+function normalizeSpanAttributes(attributes, serializedInput = false) {
+  if (serializedInput && attributes.full_command !== void 0) {
     if (attributes.mcp_input !== void 0) return attributes;
     return { ...attributes, mcp_input: attributes.full_command };
   }
@@ -10372,16 +10380,26 @@ function normalizeSpanAttributes(attributes, label) {
   }
   return attributes;
 }
-function isMcpTool(tool) {
-  return tool.toLowerCase().startsWith("mcp__");
+function isJsonObject(text2) {
+  try {
+    const value = JSON.parse(text2);
+    return value !== null && typeof value === "object" && !Array.isArray(value);
+  } catch {
+    return false;
+  }
+}
+function mcpTextsOf(tool, input) {
+  const texts = mcpCommandTexts(tool, input);
+  if (texts.length > 0) return texts.map(({ text: text2 }) => text2);
+  return isJsonObject(input) ? [] : [input];
 }
 function commandTextContexts(context) {
   const { span } = context;
   const input = span.attributes.mcp_input;
-  if (!isMcpTool(span.label) || input === void 0) return [context];
-  const texts = mcpCommandTexts(span.label, input);
+  if (input === void 0) return [context];
+  const texts = mcpTextsOf(span.label, input);
   if (texts.length === 0) return [context];
-  return texts.map(({ text: text2 }) => ({
+  return texts.map((text2) => ({
     ...context,
     span: { ...span, attributes: { ...span.attributes, detail: text2 } }
   }));
@@ -10389,8 +10407,8 @@ function commandTextContexts(context) {
 function commandTextsOf(mapped) {
   const command = mapped.args.full_command;
   if (command === void 0) return [];
-  if (!isMcpTool(mapped.tool)) return [command];
-  return mcpCommandTexts(mapped.tool, command).map(({ text: text2 }) => text2);
+  if (mapped.serializedInput !== true) return [command];
+  return mcpTextsOf(mapped.tool, command);
 }
 function buildGuardSpanContext(mapped, where) {
   const attributes = {};
@@ -10414,7 +10432,7 @@ function buildGuardSpanContext(mapped, where) {
     tokens: 0,
     cachedTokens: 0,
     failed: false,
-    attributes: normalizeSpanAttributes(attributes, mapped.tool)
+    attributes: normalizeSpanAttributes(attributes, mapped.serializedInput === true)
   };
   return { span, agentId: NIL_UUID, projectId: NIL_UUID, developerId: null };
 }
