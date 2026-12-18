@@ -600,7 +600,8 @@ describe.concurrent("the built hook, hung on purpose, is decided and never allow
     const payload = cursor({
       hook_event_name: "preToolUse",
       tool_name: "MCP:run",
-      tool_input: { query: SLOW_TEXT },
+      // A field the tool runs: only those are read by a command rule on an MCP call.
+      tool_input: { command: SLOW_TEXT },
     });
     const r = await run(["--agent", "cursor"], JSON.stringify(payload), home());
     expect(parsed(r.stdout).permission).toBe("deny");

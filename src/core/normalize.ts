@@ -9,6 +9,7 @@
  * every schema import in their closure is type-only.)
  *
  * ── Why the alias matters ───────────────────────────────────────────────────
+ * (Except on an MCP call, which has no alias: see the end of this header.)
  * `detail` is what EVERY command rule reads (`detail_contains` and `detail_matches` in
  * `engine/matchers.ts`). If this function stops aliasing, the guard sees no `detail`
  * and **every command rule silently stops matching**. `normalize.test.ts` therefore
@@ -16,6 +17,7 @@
  * keys, both branches, and the non-mutation guarantee.
  */
 
+import { mcpCommandTexts } from "@agenttrail/guardrails/mcp";
 import type { Timestamp, UUID } from "../engine/common.js";
 import type { SpanContext } from "../engine/evaluator.js";
 import {
@@ -60,14 +62,66 @@ export function normalizePathSeparators(path: string): string {
  * present and gets aliased. Writing this with `!attributes.detail` would pass a
  * casual test and diverge exactly there — which is why `normalize.test.ts` enumerates
  * the empty-string cases explicitly.
+ *
+ * ── An MCP call is read one command text at a time ──────────────────────────────
+ * An MCP tool's `full_command` is its serialized input, most of which is never run: a chat
+ * message, an issue description. On a call whose tool is `mcp__*`, the whole input goes to
+ * `mcp_input`, which `content` conditions read, and `detail` is left unset here. The command
+ * texts, the fields that execute, each decoded, come from `mcpCommandTexts` in
+ * `@agenttrail/guardrails/mcp`, and `commandTextContexts` gives the engine one context per text
+ * with `detail` set to it. The engine evaluates each guardrail once per context and counts it as
+ * matched when any one matches (`core/evaluate.ts`), so a field can never change how another is
+ * read, and an exemption matched in one field never exempts a command in another.
  */
 export function normalizeSpanAttributes(
   attributes: Readonly<Record<string, string>>,
+  label: string,
 ): Readonly<Record<string, string>> {
+  if (isMcpTool(label) && attributes.full_command !== undefined) {
+    if (attributes.mcp_input !== undefined) return attributes;
+    return { ...attributes, mcp_input: attributes.full_command };
+  }
   if (attributes.detail === undefined && attributes.full_command !== undefined) {
     return { ...attributes, detail: attributes.full_command };
   }
   return attributes;
+}
+
+/** Is `tool` an MCP tool? The prefix is matched in any case, as a label glob is. */
+export function isMcpTool(tool: string): boolean {
+  return tool.toLowerCase().startsWith("mcp__");
+}
+
+/**
+ * The contexts the engine evaluates a call in: one per command text on an MCP call, with
+ * `detail` set to that text, and `context` itself for any other call.
+ *
+ * An MCP call with no command text (a message tool, an input with no field that executes) is one
+ * context with no `detail`, so only `content` conditions can match it. Where no field can be read
+ * on its own (an input the cap cut, or that is not a closed JSON object), `mcpCommandTexts` gives
+ * the whole input as the one text, so the call is read as it was before the split.
+ */
+export function commandTextContexts(context: SpanContext): readonly SpanContext[] {
+  const { span } = context;
+  const input = span.attributes.mcp_input;
+  if (!isMcpTool(span.label) || input === undefined) return [context];
+  const texts = mcpCommandTexts(span.label, input);
+  if (texts.length === 0) return [context];
+  return texts.map(({ text }) => ({
+    ...context,
+    span: { ...span, attributes: { ...span.attributes, detail: text } },
+  }));
+}
+
+/**
+ * The command texts of a mapped call: each field an MCP tool runs, decoded (see
+ * `commandTextContexts`), or the command of any other call. Empty when there is none.
+ */
+export function commandTextsOf(mapped: MappedCall): readonly string[] {
+  const command = mapped.args.full_command;
+  if (command === undefined) return [];
+  if (!isMcpTool(mapped.tool)) return [command];
+  return mcpCommandTexts(mapped.tool, command).map(({ text }) => text);
 }
 
 /**
@@ -112,7 +166,7 @@ export function buildGuardSpanContext(mapped: MappedCall, where?: PathContext): 
     tokens: 0,
     cachedTokens: 0,
     failed: false,
-    attributes: normalizeSpanAttributes(attributes),
+    attributes: normalizeSpanAttributes(attributes, mapped.tool),
   };
 
   return { span, agentId: NIL_UUID, projectId: NIL_UUID, developerId: null };

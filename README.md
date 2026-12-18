@@ -313,6 +313,22 @@ warns about it. Only a plain tool name is rewritten: anything else in one-value 
 as a wildcard or a negation (`"{*}"`, `"{!Bash}"`), is only warned about, because without the
 braces it could match almost every tool call.
 
+On an MCP call (`mcp__<server>__<tool>`), `detail_contains` and `detail_matches` read only the
+arguments the tool runs, each on its own: a `command`, `cmd`, `sql` or `script` field on any
+tool, and the fields the guardrail library maps for known tools (`start_process` → `command`,
+`execute_sql` → `query` and `sql`, and so on). A guardrail is checked once per such field and
+matches when it matches any one, so a chat message or an issue description that quotes a
+command is not that command, and a second field cannot change how the first is read. An input
+cut at the end, or not a closed JSON object, is read whole. To read the whole input instead, as
+a guardrail that looks for a leaked key does, add `"channel": "content"` to the condition; a
+condition whose label starts with `mcp__` and sets no channel reads the whole input too. To hold
+every call to a server whatever it sends, name it with no detail matcher:
+`{ "kind": "execute_tool", "label": "mcp__github__*" }`.
+
+Up to version 0.4.37 a condition with no label, or `*`, read the whole serialized input of an
+MCP call, so it matched words in any argument. It now reads only the fields that run; add
+`"channel": "content"` to keep the old reading.
+
 Validate it against Guard's own evaluator, then add it:
 
 ```console

@@ -95,8 +95,9 @@ import {
   recordSteppedAside,
 } from "../core/events.js";
 import { type GitBranchUnreadable, implicitPushBranch } from "../core/git-branch.js";
+import { isProtectedBranch } from "../core/implicit-push.js";
 import { mapToolCall } from "../core/mapper.js";
-import { buildGuardSpanContext } from "../core/normalize.js";
+import { buildGuardSpanContext, commandTextsOf } from "../core/normalize.js";
 import { evaluateStepAside } from "../core/os-step-aside.js";
 import { configPath, cursorHooksPath, userRulesPath } from "../core/paths.js";
 import { type CompiledRule, compileCatalog } from "../core/rules.js";
@@ -364,6 +365,10 @@ function pathContextOf(io: GuardIO, payload: unknown): PathContext {
  * Read only when that rule is enabled for the tool and the command has such a push. `unreadable`
  * says why it could not be read; the caller records it after answering. Never throws: the branch
  * can only add a hold, so a reader that fails adds nothing and the other rules decide.
+ *
+ * On an MCP call only the fields that execute are read, each on its own (`commandTextsOf`), so a
+ * message that mentions a push reads no branch. With several readings the most cautious wins, as
+ * within one command: a protected branch, then any branch, then the first reason.
  */
 function gitBranchOf(
   io: GuardIO,
@@ -371,17 +376,23 @@ function gitBranchOf(
   mapped: MappedCall,
   where: PathContext,
 ): { readonly branch?: string; readonly unreadable?: GitBranchUnreadable } {
-  const command = mapped.args.full_command;
-  if (command === undefined || !wantsGitBranch(catalog, mapped.tool)) return {};
+  if (mapped.args.full_command === undefined || !wantsGitBranch(catalog, mapped.tool)) return {};
   // Only the real IO can read a repository safely (bounded, never blocking).
   const { readSmallFile, pathKind } = io;
   if (readSmallFile === undefined || pathKind === undefined) return {};
-  let read: ReturnType<typeof implicitPushBranch>;
+  const reads: NonNullable<ReturnType<typeof implicitPushBranch>>[] = [];
   try {
-    read = implicitPushBranch(command, where.cwd, { readSmallFile, pathKind });
+    for (const text of commandTextsOf(mapped)) {
+      const read = implicitPushBranch(text, where.cwd, { readSmallFile, pathKind });
+      if (read !== undefined) reads.push(read);
+    }
   } catch {
     return {};
   }
+  const read =
+    reads.find((r) => "branch" in r && isProtectedBranch(r.branch)) ??
+    reads.find((r) => "branch" in r) ??
+    reads[0];
   if (read === undefined) return {};
   return "branch" in read ? { branch: read.branch } : { unreadable: read.unreadable };
 }
