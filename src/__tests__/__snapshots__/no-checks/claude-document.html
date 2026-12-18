@@ -896,18 +896,19 @@ and happen many times a day, or on <code>rm -f /tmp/app.pid</code>, which has no
 strictly inside the system temp folder (<code>/tmp</code>, <code>/private/tmp</code>, <code>/var/tmp</code>, the macOS per-user temp folder), such as <code>rm
 -rf /tmp/review-1</code>. Still blocked: the bare temp folder (<code>rm -rf /tmp</code>); <code>..</code> anywhere in a target; a glob, brace expansion or
 backslash in a target (<code>/tmp/{..,x}/etc</code>, <code>/tmp/.[.]/etc</code>); a variable after the root; a target outside temp in the same <code>rm</code>;
-a chained second command; and the same delete through an MCP tool. The exemption reads the text only, so a symbolic link inside temp that points out of it is
-not caught. The flag may also be written so the shell still reads it as one: quoted or escaped (<code>rm &#39;-rf&#39; /</code>, <code>rm -r&quot;f&quot;
-/</code>, <code>rm \-rf /</code>), brace-expanded (<code>-{r,f}</code>), a <code>--r…</code> prefix of <code>--recursive</code>, or with the words joined by
-<code>$IFS</code>; the command word may be quoted (<code>&quot;rm&quot;</code>), and the whole command may be a brace expansion (<code>{rm,-rf,/srv}</code>,
-also <code>{/bin/rm,…}</code> and <code>{sudo,rm,…}</code>). An ANSI-C quoted flag (<code>$&#39;-rf&#39;</code>) counts too. Known misses: a quoted or escaped
-command word (<code>r&#39;m&#39;</code>); more than 16 quote characters before the flag or 32 inside it; an escape that spells the dash
-(<code>$&#39;\x2drf&#39;</code>, held by require-approval-rm-rf); a variable or <code>~</code> target (<code>rm -rf $DIR</code>) whose value is only known at
-run time — for those, see require-approval-rm-rf, which holds them for approval instead; an <code>rm</code> with more than twelve arguments before the flag or
-the target; a command continued onto the next line with a backslash; and a delete through <code>find -delete</code> or a file tool. A quoted MENTION is not a
-use: a search, a <code>git commit -m</code> message, an <code>echo</code> or a <code>curl --data</code> body that only names this command is left alone. That
-holds only while every shell metacharacter stays inside the quotes, so <code>git commit -m &quot;x&quot; &amp;&amp; …</code> is still caught; and the carrier
-must be the first word, so <code>sudo grep …</code> is not exempt.</p>
+and a chained second command. The exemption applies to an MCP command field as it does to a shell command, but not to an MCP call read as its whole input. The
+exemption reads the text only, so a symbolic link inside temp that points out of it is not caught. The flag may also be written so the shell still reads it as
+one: quoted or escaped (<code>rm &#39;-rf&#39; /</code>, <code>rm -r&quot;f&quot; /</code>, <code>rm \-rf /</code>), brace-expanded (<code>-{r,f}</code>), a
+<code>--r…</code> prefix of <code>--recursive</code>, or with the words joined by <code>$IFS</code>; the command word may be quoted
+(<code>&quot;rm&quot;</code>), and the whole command may be a brace expansion (<code>{rm,-rf,/srv}</code>, also <code>{/bin/rm,…}</code> and
+<code>{sudo,rm,…}</code>). An ANSI-C quoted flag (<code>$&#39;-rf&#39;</code>) counts too. Known misses: a quoted or escaped command word
+(<code>r&#39;m&#39;</code>); more than 16 quote characters before the flag or 32 inside it; an escape that spells the dash (<code>$&#39;\x2drf&#39;</code>, held
+by require-approval-rm-rf); a variable or <code>~</code> target (<code>rm -rf $DIR</code>) whose value is only known at run time — for those, see
+require-approval-rm-rf, which holds them for approval instead; an <code>rm</code> with more than twelve arguments before the flag or the target; a command
+continued onto the next line with a backslash; and a delete through <code>find -delete</code> or a file tool. A quoted MENTION is not a use: a search, a
+<code>git commit -m</code> message, an <code>echo</code> or a <code>curl --data</code> body that only names this command is left alone. That holds only while
+every shell metacharacter stays inside the quotes, so <code>git commit -m &quot;x&quot; &amp;&amp; …</code> is still caught; and the carrier must be the first
+word, so <code>sudo grep …</code> is not exempt.</p>
 <p><a href="https://www.agenttrail.sh/guardrails/destructive-data/dd-rm-rf-absolute?utm_source=guard&amp;utm_medium=scan-report&amp;utm_campaign=claude&amp;utm_content=guardrail" target="_blank" rel="noopener noreferrer">Open it in the guardrail library</a></p>
 </details>
 <p class="owasp-line"><span class="lbl">OWASP:</span> <a href="https://www.agenttrail.sh/security/owasp?utm_source=guard&amp;utm_medium=scan-report&amp;utm_campaign=claude&amp;utm_content=owasp-risk#asi02" target="_blank" rel="noopener noreferrer" aria-describedby="finding-dd-rm-rf-absolute-title">ASI02 Tool Misuse and Exploitation</a> <span class="sep" aria-hidden="true">&middot;</span> <a href="https://www.agenttrail.sh/security/owasp?utm_source=guard&amp;utm_medium=scan-report&amp;utm_campaign=claude&amp;utm_content=owasp-risk#llm03" target="_blank" rel="noopener noreferrer" aria-describedby="finding-dd-rm-rf-absolute-title">LLM03 Excessive Agency</a></p>
@@ -1067,21 +1068,23 @@ global flag between <code>git</code> and <code>push</code> is tolerated, with a 
 <code>git --no-pager push</code>), as are <code>git.exe</code>, a backslash-newline continuation anywhere in the command (on MCP, not between flags before the
 remote), a serialized tab or line break where a blank is expected, a backslash before the name (<code>\master</code>) and ANSI-C quoting
 (<code>$&#39;main&#39;</code>). Force-pushes are blocked by block-force-push. Held for approval rather than blocked, because some teams push to the default
-branch directly. Turn it off with <code>agenttrail-guard guardrails disable wt.protected-branch-push</code>. Over-matches, held anyway: <code>--dry-run</code>;
-a protected name given as the value of a push option or of <code>--repo</code> (<code>-o main</code>, <code>--repo main</code>); on MCP, a remote named like a
-protected branch (<code>git push main feature/x</code>), because MCP input is read without skipping the remote; a heredoc that writes such a push into a script;
-any refspec with a <code>*</code>, even one that cannot match a protected name; and a name in another case (<code>HEAD:Main</code>), because names are matched
-in any case. A push whose destination is not on the line (<code>git push</code>, <code>git push origin</code>, <code>git push origin HEAD</code>) pushes the
-current branch, which this pattern cannot see: the hook holds it by reading the branch checked out in the repository. It does not hold a destination given as a
-variable or a substitution; a branch name split by quotes or a backslash (<code>ma&quot;in&quot;</code>, <code>ma\in</code>); a name built by a brace list
-(<code>{x,ma}in</code>) or a quoted brace item; a quoted <code>git</code> or <code>push</code> word; a destination written with a suffix git resolves to the
-same branch (<code>HEAD:main~0</code>, <code>HEAD:main/</code>), <code>--delete=main</code>, on MCP a <code>release/</code> branch written with
-<code>refs/heads/</code> and a path holding a <code>git</code> word between <code>git</code> and <code>push</code> (<code>-C ~/git/app</code>), a
-<code>git</code> word that is not followed by a blank or a quote, <code>hub push</code>, <code>git subtree push</code>, an alias, a push set up in git
-configuration, and a push through the hosting provider&#39;s API. A quoted MENTION is not a use: a search, a <code>git commit -m</code> message, an
-<code>echo</code> or a <code>curl --data</code> body that only names this command is left alone. That holds only while every shell metacharacter stays inside
-the quotes, so <code>git commit -m &quot;x&quot; &amp;&amp; …</code> is still caught; and the carrier must be the first word, so <code>sudo grep …</code> is not
-exempt.</p>
+branch directly. On MCP each command field is read on its own with the shell patterns, since it arrives decoded, and with the patterns for serialized JSON; a
+call read as its whole input (capped in the middle, cut at the end, or broken JSON) is read with both as well, so there another argument that names a protected
+branch can make a push look like one to it, a false hold. Turn it off with <code>agenttrail-guard guardrails disable wt.protected-branch-push</code>.
+Over-matches, held anyway: <code>--dry-run</code>; a protected name given as the value of a push option or of <code>--repo</code> (<code>-o main</code>,
+<code>--repo main</code>); on MCP, a remote named like a protected branch (<code>git push main feature/x</code>), because MCP input is read without skipping the
+remote; a heredoc that writes such a push into a script; any refspec with a <code>*</code>, even one that cannot match a protected name; and a name in another
+case (<code>HEAD:Main</code>), because names are matched in any case. A push whose destination is not on the line (<code>git push</code>, <code>git push
+origin</code>, <code>git push origin HEAD</code>) pushes the current branch, which this pattern cannot see: the hook holds it by reading the branch checked out
+in the repository. It does not hold a destination given as a variable or a substitution; a branch name split by quotes or a backslash
+(<code>ma&quot;in&quot;</code>, <code>ma\in</code>); a name built by a brace list (<code>{x,ma}in</code>) or a quoted brace item; a quoted <code>git</code> or
+<code>push</code> word; a destination written with a suffix git resolves to the same branch (<code>HEAD:main~0</code>, <code>HEAD:main/</code>),
+<code>--delete=main</code>, on MCP a <code>release/</code> branch written with <code>refs/heads/</code> and a path holding a <code>git</code> word between
+<code>git</code> and <code>push</code> (<code>-C ~/git/app</code>), a <code>git</code> word that is not followed by a blank or a quote, <code>hub push</code>,
+<code>git subtree push</code>, an alias, a push set up in git configuration, and a push through the hosting provider&#39;s API. A quoted MENTION is not a use: a
+search, a <code>git commit -m</code> message, an <code>echo</code> or a <code>curl --data</code> body that only names this command is left alone. That holds
+only while every shell metacharacter stays inside the quotes, so <code>git commit -m &quot;x&quot; &amp;&amp; …</code> is still caught; and the carrier must be
+the first word, so <code>sudo grep …</code> is not exempt.</p>
 <p><a href="https://www.agenttrail.sh/guardrails/working-tree/wt-protected-branch-push?utm_source=guard&amp;utm_medium=scan-report&amp;utm_campaign=claude&amp;utm_content=guardrail" target="_blank" rel="noopener noreferrer">Open it in the guardrail library</a></p>
 </details>
 <p class="owasp-line"><span class="lbl">OWASP:</span> <a href="https://www.agenttrail.sh/security/owasp?utm_source=guard&amp;utm_medium=scan-report&amp;utm_campaign=claude&amp;utm_content=owasp-risk#asi02" target="_blank" rel="noopener noreferrer" aria-describedby="finding-wt-protected-branch-push-title">ASI02 Tool Misuse and Exploitation</a> <span class="sep" aria-hidden="true">&middot;</span> <a href="https://www.agenttrail.sh/security/owasp?utm_source=guard&amp;utm_medium=scan-report&amp;utm_campaign=claude&amp;utm_content=owasp-risk#llm03" target="_blank" rel="noopener noreferrer" aria-describedby="finding-wt-protected-branch-push-title">LLM03 Excessive Agency</a></p>
@@ -1359,16 +1362,17 @@ M99.68 0L97.26 0L97.26-16.80L99.68-17.26L99.68 0Z"/>
     "build`, which are safe and happen many times a day, or on `rm -f /tmp/app.pid`, which has no recursive flag. Also not blocked: one `rm` whose every target is",
     "strictly inside the system temp folder (`/tmp`, `/private/tmp`, `/var/tmp`, the macOS per-user temp folder), such as `rm -rf /tmp/review-1`. Still blocked: the",
     "bare temp folder (`rm -rf /tmp`); `..` anywhere in a target; a glob, brace expansion or backslash in a target (`/tmp/{..,x}/etc`, `/tmp/.[.]/etc`); a variable",
-    "after the root; a target outside temp in the same `rm`; a chained second command; and the same delete through an MCP tool. The exemption reads the text only, so",
-    "a symbolic link inside temp that points out of it is not caught. The flag may also be written so the shell still reads it as one: quoted or escaped (`rm '-rf'",
-    "/`, `rm -r\"f\" /`, `rm \\-rf /`), brace-expanded (`-{r,f}`), a `--r…` prefix of `--recursive`, or with the words joined by `$IFS`; the command word may be quoted",
-    "(`\"rm\"`), and the whole command may be a brace expansion (`{rm,-rf,/srv}`, also `{/bin/rm,…}` and `{sudo,rm,…}`). An ANSI-C quoted flag (`$'-rf'`) counts too.",
-    "Known misses: a quoted or escaped command word (`r'm'`); more than 16 quote characters before the flag or 32 inside it; an escape that spells the dash",
-    "(`$'\\x2drf'`, held by require-approval-rm-rf); a variable or `~` target (`rm -rf $DIR`) whose value is only known at run time — for those, see",
-    "require-approval-rm-rf, which holds them for approval instead; an `rm` with more than twelve arguments before the flag or the target; a command continued onto",
-    "the next line with a backslash; and a delete through `find -delete` or a file tool. A quoted MENTION is not a use: a search, a `git commit -m` message, an",
-    "`echo` or a `curl --data` body that only names this command is left alone. That holds only while every shell metacharacter stays inside the quotes, so `git",
-    "commit -m \"x\" && …` is still caught; and the carrier must be the first word, so `sudo grep …` is not exempt."
+    "after the root; a target outside temp in the same `rm`; and a chained second command. The exemption applies to an MCP command field as it does to a shell",
+    "command, but not to an MCP call read as its whole input. The exemption reads the text only, so a symbolic link inside temp that points out of it is not caught.",
+    "The flag may also be written so the shell still reads it as one: quoted or escaped (`rm '-rf' /`, `rm -r\"f\" /`, `rm \\-rf /`), brace-expanded (`-{r,f}`), a",
+    "`--r…` prefix of `--recursive`, or with the words joined by `$IFS`; the command word may be quoted (`\"rm\"`), and the whole command may be a brace expansion",
+    "(`{rm,-rf,/srv}`, also `{/bin/rm,…}` and `{sudo,rm,…}`). An ANSI-C quoted flag (`$'-rf'`) counts too. Known misses: a quoted or escaped command word (`r'm'`);",
+    "more than 16 quote characters before the flag or 32 inside it; an escape that spells the dash (`$'\\x2drf'`, held by require-approval-rm-rf); a variable or `~`",
+    "target (`rm -rf $DIR`) whose value is only known at run time — for those, see require-approval-rm-rf, which holds them for approval instead; an `rm` with more",
+    "than twelve arguments before the flag or the target; a command continued onto the next line with a backslash; and a delete through `find -delete` or a file",
+    "tool. A quoted MENTION is not a use: a search, a `git commit -m` message, an `echo` or a `curl --data` body that only names this command is left alone. That",
+    "holds only while every shell metacharacter stays inside the quotes, so `git commit -m \"x\" && …` is still caught; and the carrier must be the first word, so",
+    "`sudo grep …` is not exempt."
    ]
   },
   {
@@ -1568,18 +1572,21 @@ M99.68 0L97.26 0L97.26-16.80L99.68-17.26L99.68 0Z"/>
     "remote, each up to 200 characters, and any words between `git` and `push`. A global flag between `git` and `push` is tolerated, with a quoted value too (`git -C",
     "\"\u003cdir with spaces>\" push`, `git --no-pager push`), as are `git.exe`, a backslash-newline continuation anywhere in the command (on MCP, not between flags before",
     "the remote), a serialized tab or line break where a blank is expected, a backslash before the name (`\\master`) and ANSI-C quoting (`$'main'`). Force-pushes are",
-    "blocked by block-force-push. Held for approval rather than blocked, because some teams push to the default branch directly. Turn it off with `agenttrail-guard",
-    "guardrails disable wt.protected-branch-push`. Over-matches, held anyway: `--dry-run`; a protected name given as the value of a push option or of `--repo` (`-o",
-    "main`, `--repo main`); on MCP, a remote named like a protected branch (`git push main feature/x`), because MCP input is read without skipping the remote; a",
-    "heredoc that writes such a push into a script; any refspec with a `*`, even one that cannot match a protected name; and a name in another case (`HEAD:Main`),",
-    "because names are matched in any case. A push whose destination is not on the line (`git push`, `git push origin`, `git push origin HEAD`) pushes the current",
-    "branch, which this pattern cannot see: the hook holds it by reading the branch checked out in the repository. It does not hold a destination given as a variable",
-    "or a substitution; a branch name split by quotes or a backslash (`ma\"in\"`, `ma\\in`); a name built by a brace list (`{x,ma}in`) or a quoted brace item; a quoted",
-    "`git` or `push` word; a destination written with a suffix git resolves to the same branch (`HEAD:main~0`, `HEAD:main/`), `--delete=main`, on MCP a `release/`",
-    "branch written with `refs/heads/` and a path holding a `git` word between `git` and `push` (`-C ~/git/app`), a `git` word that is not followed by a blank or a",
-    "quote, `hub push`, `git subtree push`, an alias, a push set up in git configuration, and a push through the hosting provider's API. A quoted MENTION is not a",
-    "use: a search, a `git commit -m` message, an `echo` or a `curl --data` body that only names this command is left alone. That holds only while every shell",
-    "metacharacter stays inside the quotes, so `git commit -m \"x\" && …` is still caught; and the carrier must be the first word, so `sudo grep …` is not exempt."
+    "blocked by block-force-push. Held for approval rather than blocked, because some teams push to the default branch directly. On MCP each command field is read on",
+    "its own with the shell patterns, since it arrives decoded, and with the patterns for serialized JSON; a call read as its whole input (capped in the middle, cut",
+    "at the end, or broken JSON) is read with both as well, so there another argument that names a protected branch can make a push look like one to it, a false",
+    "hold. Turn it off with `agenttrail-guard guardrails disable wt.protected-branch-push`. Over-matches, held anyway: `--dry-run`; a protected name given as the",
+    "value of a push option or of `--repo` (`-o main`, `--repo main`); on MCP, a remote named like a protected branch (`git push main feature/x`), because MCP input",
+    "is read without skipping the remote; a heredoc that writes such a push into a script; any refspec with a `*`, even one that cannot match a protected name; and a",
+    "name in another case (`HEAD:Main`), because names are matched in any case. A push whose destination is not on the line (`git push`, `git push origin`, `git push",
+    "origin HEAD`) pushes the current branch, which this pattern cannot see: the hook holds it by reading the branch checked out in the repository. It does not hold",
+    "a destination given as a variable or a substitution; a branch name split by quotes or a backslash (`ma\"in\"`, `ma\\in`); a name built by a brace list (`{x,ma}in`)",
+    "or a quoted brace item; a quoted `git` or `push` word; a destination written with a suffix git resolves to the same branch (`HEAD:main~0`, `HEAD:main/`),",
+    "`--delete=main`, on MCP a `release/` branch written with `refs/heads/` and a path holding a `git` word between `git` and `push` (`-C ~/git/app`), a `git` word",
+    "that is not followed by a blank or a quote, `hub push`, `git subtree push`, an alias, a push set up in git configuration, and a push through the hosting",
+    "provider's API. A quoted MENTION is not a use: a search, a `git commit -m` message, an `echo` or a `curl --data` body that only names this command is left",
+    "alone. That holds only while every shell metacharacter stays inside the quotes, so `git commit -m \"x\" && …` is still caught; and the carrier must be the first",
+    "word, so `sudo grep …` is not exempt."
    ]
   },
   {

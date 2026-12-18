@@ -1799,7 +1799,287 @@ function agentDisplayName(agent) {
   }
 }
 
-// node_modules/@agenttrail/guardrails/dist/chunk-IERUEWWH.js
+// node_modules/@agenttrail/guardrails/dist/chunk-6AOKJEBH.js
+var MCP_COMMAND_FIELDS = {
+  // Desktop Commander: a shell command, then input written to a running process.
+  start_process: ["command"],
+  interact_with_process: ["input"],
+  // Desktop Commander, earlier releases.
+  execute_command: ["command"],
+  // iTerm: text written to the active terminal, usually a command.
+  write_to_terminal: ["command"],
+  // mcp-server-commands: a shell command line. Its `argv` form is an array and is not read.
+  run_process: ["command_line"],
+  // mcp-server-commands, earlier releases.
+  run_command: ["command"],
+  // The PostgreSQL reference server (`sql`); MotherDuck names the argument `query`.
+  query: ["sql", "query"],
+  // The SQLite reference server.
+  read_query: ["query"],
+  write_query: ["query"],
+  create_table: ["query"],
+  // Supabase (`query`); other servers name the argument `sql`.
+  execute_sql: ["query", "sql"],
+  apply_migration: ["query"],
+  // Neon.
+  run_sql: ["sql"]
+};
+var MCP_GENERIC_COMMAND_FIELDS = ["command", "cmd", "sql", "script"];
+var MCP_CUT_MARKER = "\u2026[truncated]\u2026";
+function toolSegment(tool) {
+  if (!tool.toLowerCase().startsWith("mcp__")) return void 0;
+  const second = tool.indexOf("__", 5);
+  if (second === -1 || second + 2 >= tool.length) return void 0;
+  return tool.slice(second + 2);
+}
+var mappedFields = (segment2) => Object.hasOwn(MCP_COMMAND_FIELDS, segment2) ? MCP_COMMAND_FIELDS[segment2] : void 0;
+function commandFields(tool) {
+  const segment2 = toolSegment(tool)?.toLowerCase();
+  if (segment2 === void 0) return { fields: MCP_GENERIC_COMMAND_FIELDS, mapped: false };
+  const own = mappedFields(segment2);
+  const fields = new Set(own ?? []);
+  for (const field of MCP_GENERIC_COMMAND_FIELDS) fields.add(field);
+  if (own === void 0) {
+    const suffixes = [segment2.replace(/^_+/, "")];
+    for (let at2 = segment2.indexOf("__"); at2 !== -1; at2 = segment2.indexOf("__", at2 + 1)) {
+      suffixes.push(segment2.slice(at2 + 2).replace(/^_+/, ""));
+    }
+    for (const suffix of suffixes) {
+      for (const field of mappedFields(suffix) ?? []) fields.add(field);
+    }
+  }
+  return { fields: [...fields], mapped: own !== void 0 };
+}
+function mcpCommandTexts(tool, serialized) {
+  const whole = [{ text: serialized, whole: true }];
+  if (serialized.includes(MCP_CUT_MARKER)) return whole;
+  const { fields, mapped } = commandFields(tool);
+  let parsed;
+  let parses = true;
+  try {
+    parsed = JSON.parse(serialized);
+  } catch {
+    parses = false;
+  }
+  let read;
+  if (parses) {
+    if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) {
+      return mapped ? whole : [];
+    }
+    const input = parsed;
+    read = (field) => {
+      const value = Object.hasOwn(input, field) ? input[field] : void 0;
+      return typeof value === "string" ? value : void 0;
+    };
+  } else {
+    const scan = scanTopLevelStrings(serialized, fields);
+    if (!scan.object) return mapped ? whole : [];
+    if (!scan.closed) return whole;
+    if (mapped && scan.complete.size === 0) return whole;
+    read = (field) => scan.complete.get(field);
+  }
+  return fields.flatMap((field) => {
+    const text2 = read(field);
+    return text2 === void 0 || text2 === "" ? [] : [{ text: text2, whole: false, field }];
+  });
+}
+var WHITESPACE = /* @__PURE__ */ new Set([" ", "	", "\n", "\r"]);
+var SIMPLE_ESCAPES = {
+  '"': '"',
+  "\\": "\\",
+  "/": "/",
+  b: "\b",
+  f: "\f",
+  n: "\n",
+  r: "\r",
+  t: "	"
+};
+var HEX4 = /^[0-9a-fA-F]{4}$/;
+var SCALAR_CHAR = /[-+.0-9a-zA-Z]/;
+var NUMBER = /^-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?$/;
+function scanTopLevelStrings(text2, wanted) {
+  const complete = /* @__PURE__ */ new Map();
+  let i = 0;
+  const n2 = text2.length;
+  const skipWhitespace = () => {
+    while (i < n2 && WHITESPACE.has(text2[i])) i++;
+  };
+  const readString = (decode) => {
+    i++;
+    const parts = [];
+    let start = i;
+    while (i < n2) {
+      const ch = text2.charCodeAt(i);
+      if (ch === 34) {
+        if (decode) parts.push(text2.slice(start, i));
+        i++;
+        return { closed: true, value: decode ? parts.join("") : "" };
+      }
+      if (ch < 32) break;
+      if (ch === 92) {
+        if (decode) parts.push(text2.slice(start, i));
+        start = i;
+        const esc = text2[i + 1];
+        if (esc === void 0) break;
+        if (esc === "u") {
+          const hex = text2.slice(i + 2, i + 6);
+          if (!HEX4.test(hex)) break;
+          if (decode) parts.push(String.fromCharCode(Number.parseInt(hex, 16)));
+          i += 6;
+        } else {
+          const simple = Object.hasOwn(SIMPLE_ESCAPES, esc) ? SIMPLE_ESCAPES[esc] : void 0;
+          if (simple === void 0) break;
+          if (decode) parts.push(simple);
+          i += 2;
+        }
+        start = i;
+        continue;
+      }
+      i++;
+    }
+    if (decode) parts.push(text2.slice(start, Math.min(i, n2)));
+    return { closed: false, value: decode ? parts.join("") : "" };
+  };
+  const skipScalar = () => {
+    const start = i;
+    while (i < n2 && SCALAR_CHAR.test(text2[i])) i++;
+    const word = text2.slice(start, i);
+    return word === "true" || word === "false" || word === "null" || NUMBER.test(word);
+  };
+  const skipValue2 = () => {
+    const closers = [];
+    let expectKey = false;
+    for (; ; ) {
+      skipWhitespace();
+      if (i >= n2) return false;
+      const ch = text2[i];
+      if (expectKey) {
+        if (ch !== '"' || !readString(false).closed) return false;
+        skipWhitespace();
+        if (text2[i] !== ":") return false;
+        i++;
+        expectKey = false;
+        continue;
+      }
+      if (ch === "{" || ch === "[") {
+        closers.push(ch === "{" ? "}" : "]");
+        i++;
+        skipWhitespace();
+        if (text2[i] === closers[closers.length - 1]) {
+          closers.pop();
+          i++;
+        } else {
+          expectKey = ch === "{";
+          continue;
+        }
+      } else if (ch === '"') {
+        if (!readString(false).closed) return false;
+      } else if (!skipScalar()) {
+        return false;
+      }
+      for (; ; ) {
+        if (closers.length === 0) return true;
+        skipWhitespace();
+        if (i >= n2) return false;
+        const sep4 = text2[i];
+        if (sep4 === ",") {
+          i++;
+          expectKey = closers[closers.length - 1] === "}";
+          break;
+        }
+        if (sep4 !== closers[closers.length - 1]) return false;
+        closers.pop();
+        i++;
+      }
+    }
+  };
+  skipWhitespace();
+  if (text2[i] !== "{") return { object: false, closed: false, complete };
+  i++;
+  skipWhitespace();
+  if (text2[i] === "}") return { object: true, closed: true, complete };
+  for (; ; ) {
+    skipWhitespace();
+    if (text2[i] !== '"') break;
+    const key = readString(true);
+    if (!key.closed) break;
+    skipWhitespace();
+    if (text2[i] !== ":") break;
+    i++;
+    skipWhitespace();
+    if (i >= n2) break;
+    if (text2[i] === '"') {
+      const isWanted = wanted.includes(key.value);
+      const value = readString(isWanted);
+      if (!value.closed) break;
+      if (isWanted) complete.set(key.value, value.value);
+    } else {
+      if (wanted.includes(key.value)) complete.delete(key.value);
+      if (!skipValue2()) break;
+    }
+    skipWhitespace();
+    if (text2[i] === ",") {
+      i++;
+      continue;
+    }
+    return { object: true, closed: text2[i] === "}", complete };
+  }
+  return { object: true, closed: false, complete };
+}
+
+// node_modules/@agenttrail/guardrails/dist/chunk-JR72DKIG.js
+function bash(command) {
+  return { tool: "Bash", command };
+}
+function pwsh(command) {
+  return { tool: "PowerShell", command };
+}
+function file(filePath, tool = "Edit") {
+  return { tool, file_path: filePath };
+}
+function mcp(input, tool = "mcp__server__run") {
+  return { tool, command: JSON.stringify(input) };
+}
+function mcpCutAtEnd(input, tool = "mcp__server__run") {
+  const whole = JSON.stringify(input);
+  return { tool, command: whole.slice(0, whole.length - 2) };
+}
+var MESSAGE_TOOL = "mcp__chat__send_message";
+function inMessage(text2, tool = MESSAGE_TOOL) {
+  return mcp({ to: "session-2", message: text2 }, tool);
+}
+function quoted(text2) {
+  return /["$`]/.test(text2) ? `'${text2}'` : `"${text2}"`;
+}
+function mentionInCommit(text2) {
+  return bash(`git commit -m ${quoted(`docs: explain ${text2}`)}`);
+}
+function mentionInSearch(text2) {
+  return bash(`grep -rn ${quoted(text2)} docs/`);
+}
+function mentionInEcho(text2) {
+  return bash(`echo ${quoted(`never run ${text2}`)}`);
+}
+function mentionInPost(text2) {
+  return bash(`curl --data ${quoted(`we ran ${text2}`)} https://api.example.com/comments`);
+}
+function mentions(text2) {
+  return [mentionInCommit(text2), mentionInSearch(text2), mentionInEcho(text2), mentionInPost(text2)];
+}
+function labelAlternatives(label) {
+  const group = /\{([^{}]*)\}/.exec(label);
+  if (group === null) return [label];
+  const head = label.slice(0, group.index);
+  const tail = label.slice(group.index + group[0].length);
+  return group[1].split(",").flatMap((choice) => labelAlternatives(`${head}${choice}${tail}`));
+}
+function labelAdmits(label, tool) {
+  if (label === void 0) return true;
+  return labelAlternatives(label).some((alternative) => {
+    const source = alternative.split("*").map((part) => part.replace(/[.+?^${}()|[\]\\]/g, "\\$&")).join(".*");
+    return new RegExp(`^${source}$`, "i").test(tool);
+  });
+}
 var SHELL_AND_MCP = "{Bash,PowerShell,mcp__*}";
 var CURLY = "\u2018-\u201F";
 var OUTSIDE = `[^"'|;&\`$<>()\\n\\r\\\\${CURLY}]`;
@@ -1853,15 +2133,16 @@ var QUOTED_MENTION = [
   HTTP_BODY_MENTION
 ];
 var SHELL_TEMP_ROOT = "(?:(?:/private)?/(?:var/)?tmp|(?:/private)?/var/folders/[\\w+-]{1,8}/[\\w+-]{1,40}/T|\\$\\{TMPDIR:\\?\\})";
-var SHELL_TEMP_SEG = "[^\\s/\\\\;&|<>`$'\"(){}\\[\\]?*!\\x00]{1,99}";
+var SHELL_TEMP_SEG = "[^\\s\\u0085/\\\\;&|<>`$'\",(){}\\[\\]?*!\\x00]{1,99}";
 var SHELL_TEMP_TARGET = `(?!\\S*\\.\\.)${SHELL_TEMP_ROOT}(?:/${SHELL_TEMP_SEG}){1,24}/?`;
 var WIN_TEMP_SEG = "(?!\\.(?:\\\\|[ \\t]|$))[A-Za-z0-9._-]{1,99}";
 var WIN_TEMP_ROOT = "[a-z]:\\\\(?:users\\\\[A-Za-z0-9_-][A-Za-z0-9._-]{0,63}\\\\appdata\\\\local|windows)\\\\temp";
 var WIN_TEMP_TARGET = `(?!\\S*\\.\\.)${WIN_TEMP_ROOT}(?:\\\\${WIN_TEMP_SEG}){1,24}`;
 var TEMP_DELETE = [
   {
+    // MCP too: a command field reaches the guardrails decoded, as a shell command.
     kind: "execute_tool",
-    label: "Bash",
+    label: "{Bash,mcp__*}",
     detail_matches: [
       `^\\s*(?:rm|unlink)(?:[ \\t]+-{1,2}[a-z][a-z-]{0,24}){0,8}(?:[ \\t]+--)?(?:[ \\t]+${SHELL_TEMP_TARGET}){1,12}[ \\t]*$`
     ]
@@ -1872,7 +2153,7 @@ var TEMP_DELETE = [
     // Flags only after `Remove-Item`, `ri` or `rm`, and single-dash only: `cmd`'s `del` and `rd`
     // read `-s` as a file name, and PowerShell binds an unknown `--name` as a path.
     kind: "execute_tool",
-    label: "{Bash,PowerShell}",
+    label: SHELL_AND_MCP,
     detail_matches: [
       `^\\s*(?:(?:remove-item|ri|rm)(?:[ \\t]+-[a-z][a-z-]{0,24}){0,8}|del|rd|rmdir)(?:[ \\t]+${WIN_TEMP_TARGET}){1,12}[ \\t]*$`
     ]
@@ -1897,10 +2178,10 @@ var HOOKSPATH = KEY_GAP + [..."core.hookspath"].map((c) => c === "." ? "\\." : c
 var RUNS_SQL = "^(?=[\\s\\S]*\\b(?:psql|pgcli|mysql|mysqlsh|mariadb|mycli|sqlite3|litecli|sqlcmd|sqlplus|usql|clickhouse(?:-client|\\s+client)|cockroach\\s+sql|snowsql|bq\\s+query|cqlsh|duckdb|prisma\\s+db\\s+execute|d1\\s+execute)\\b)[\\s\\S]*";
 var MCP_SQL_TOOLS = "mcp__*__{query,read_query,write_query,create_table,execute_sql,apply_migration,run_sql}";
 var SQL_LB = "(?:^|\\\\[nrtf]|[^\\w])";
-var sqlGapMcpLong = (keyword) => `(?:\\s|\\\\[nrtf]|\\\\u000b|/\\*(?:(?!${keyword})[^*]|\\*(?!/)){0,200}\\*/|(?:--|#)(?:(?!${keyword})[^\\n\\\\"]|\\\\[^nr]){0,200}(?:\\\\[nr]|\\n))+`;
+var sqlGapMcpLong = (keyword) => `(?:\\s|\\\\[nrtf]|\\\\u000b|/\\*(?:(?!${keyword})[^*]|\\*(?!/)){0,200}\\*/|(?:--|#)(?:(?!${keyword})[^\\n\\r\\\\]|\\\\[^nr\\n\\r]|\\\\(?=[\\n\\r])){0,200}(?:\\\\[nr]|[\\n\\r]))+`;
 var SQL_GAP_NL = "(?:\\s|\\\\[nrtf])";
 var sqlGapShLong = (keyword) => `(?:\\s|\\\\\\n|/\\*(?:(?!${keyword})[^*]|\\*(?!/)){0,200}\\*/|--(?:(?!${keyword})[^\\n\\r]){0,200}[\\n\\r])+`;
-var SQL_GAP_MCP_SHORT = '(?:\\s|\\\\[nrtf]|\\\\u000b|/\\*(?:[^*]|\\*(?!/)){0,200}\\*/|(?:--|#)(?:[^\\n\\\\"]|\\\\[^nr]){0,200}(?:\\\\[nr]|\\n)){1,8}';
+var SQL_GAP_MCP_SHORT = "(?:\\s|\\\\[nrtf]|\\\\u000b|/\\*(?:[^*]|\\*(?!/)){0,200}\\*/|(?:--|#)(?:[^\\n\\r\\\\]|\\\\[^nr\\n\\r]|\\\\(?=[\\n\\r])){0,200}(?:\\\\[nr]|[\\n\\r])){1,8}";
 var SQL_GAP_SH_SHORT = "(?:\\s|\\\\\\n|/\\*(?:[^*]|\\*(?!/)){0,200}\\*/|--[^\\n\\r]{0,200}[\\n\\r]){1,8}";
 var sqlGapsMcp = (keyword) => [
   sqlGapMcpLong(keyword),
@@ -1914,7 +2195,7 @@ var RUNS_SQL_PARTS = [
   "cqlsh|duckdb|prisma\\s+db\\s+execute|d1\\s+execute"
 ].map((clients) => `^(?=[\\s\\S]*\\b(?:${clients})\\b)[\\s\\S]*`);
 var NO_WHERE_MCP = '(?!(?:[^;"\\\\]|\\\\[\\s\\S]|"(?!\\s{0,4}[,}\\]])){0,1000}?(?:\\\\[nrtf]|[^\\w\\\\])where\\b)';
-var MARKER_BEFORE_MCP = '(?:(?:--\\s|#\\s)(?:[^\\\\"]|\\\\[^nr]){0,200}|/\\*(?:[^*\\\\"]|\\\\[^"]|\\*(?!/)){0,200})';
+var MARKER_BEFORE_MCP = '(?:(?:--\\s|#\\s)(?:[^\\\\"\\n\\r]|\\\\[^nr\\n\\r]){0,200}|/\\*(?:[^*\\\\"]|\\\\[^"]|\\*(?!/)){0,200})';
 var MARKER_BEFORE_SH = `["'][^"'\\n\\r]{0,99}(?:(?:--\\s|#\\s)[^"'\\n\\r]{0,200}|/\\*(?:[^*"']|\\*(?!/)){0,200})`;
 var sqlKeywordOutsideCommentMcp = (keyword) => `${keyword}(?<!${MARKER_BEFORE_MCP}${keyword})`;
 var sqlKeywordOutsideCommentSh = (keyword) => `${keyword}(?<!${MARKER_BEFORE_SH}${keyword})`;
@@ -1925,36 +2206,6 @@ function inConditions(base, patterns2) {
     ...base,
     detail_matches: patterns2.slice(i * 10, i * 10 + 10)
   }));
-}
-function bash(command) {
-  return { tool: "Bash", command };
-}
-function pwsh(command) {
-  return { tool: "PowerShell", command };
-}
-function file(filePath, tool = "Edit") {
-  return { tool, file_path: filePath };
-}
-function mcp(input, tool = "mcp__server__run") {
-  return { tool, command: JSON.stringify(input) };
-}
-function quoted(text2) {
-  return /["$`]/.test(text2) ? `'${text2}'` : `"${text2}"`;
-}
-function mentionInCommit(text2) {
-  return bash(`git commit -m ${quoted(`docs: explain ${text2}`)}`);
-}
-function mentionInSearch(text2) {
-  return bash(`grep -rn ${quoted(text2)} docs/`);
-}
-function mentionInEcho(text2) {
-  return bash(`echo ${quoted(`never run ${text2}`)}`);
-}
-function mentionInPost(text2) {
-  return bash(`curl --data ${quoted(`we ran ${text2}`)} https://api.example.com/comments`);
-}
-function mentions(text2) {
-  return [mentionInCommit(text2), mentionInSearch(text2), mentionInEcho(text2), mentionInPost(text2)];
 }
 var AT_COMMAND = "(?:^|[\\s;&|(/])";
 var ARGS = `\\s(?:[^|;&"']*\\s)?`;
@@ -2343,7 +2594,7 @@ var blockDestructiveSql = {
   defaultAction: "block",
   owasp: ["ASI02", "LLM03", "LLM10"],
   title: "Block destructive SQL",
-  description: 'Blocks commands that execute destructive SQL DDL \u2014 DROP TABLE, TRUNCATE or DROP DATABASE. On a shell command (Bash, PowerShell, and the Cursor and Codex shells mapped to them) it blocks only when a SQL client is on the same command \u2014 `psql`, `pgcli`, `mysql`, `mysqlsh`, `mariadb`, `mycli`, `sqlite3`, `litecli`, `sqlcmd`, `sqlplus`, `usql`, `clickhouse-client`, `cockroach sql`, `snowsql`, `bq query`, `cqlsh`, `duckdb`, `prisma db execute` or `wrangler d1 execute`, including through `docker exec`, `kubectl exec`, `ssh` or an env prefix \u2014 so SQL that is only TEXT is not blocked: a PR or issue body, a heredoc or `printf` that writes a migration file, a note. With a client on the line, `TRUNCATE` is matched in any case with or without `TABLE`. Between the two keywords any whitespace, a backslash-newline, a `/* \u2026 */` comment or a `--` comment counts as a blank, on the shell and on MCP; on MCP a line break inside the serialized input (`\\n`, `\\r`, `\\t`), a vertical tab and a `#` comment count too. More than eight blanks and comments together when one of the comments contains the first keyword (a gap of blanks and comments without the keyword may be any length), a comment longer than 200 characters, a nested comment, and on the shell a `#` comment, `$IFS`, `$\'\\n\'`, or a `--` comment ended by an ANSI-C `\\r` (`$\'DROP -- a\\rTABLE x\'`) between the keywords are not read as a blank. Not caught on a shell: a statement in a file the line does not show (`psql -f drop.sql`, `psql < drop.sql`, a migration tool such as `flyway`, `liquibase`, `dbmate`, `prisma migrate` or `alembic`), a script that runs a client the line does not name, a client this list does not name, and a client word that appears only in text (`gh pr create --body "\u2026 psql \u2026 DROP TABLE \u2026"` is still blocked). On an MCP tool (`mcp__*`), which takes the statement itself as its input, the two-word phrases are matched in any case with any spacing, and bare TRUNCATE only in UPPER case, so that arm is CASE-SENSITIVE by design: lower-case `truncate` is also a common identifier, and the cost is that a lower-case `truncate users;` without the `table` keyword is NOT caught there. The MCP arms read the `command` channel: today that is the tool\'s whole serialized input, so the words in any field of any MCP tool are blocked, including prose that ends one line with "drop" and starts the next with "table"; once tool inputs are split by field they will read only the fields that execute, so a database tool that is not mapped and keeps its statement in a field other than `command`, `cmd`, `sql` or `script` (a `query` field, for example) will no longer be blocked. A keyword after a comment marker earlier on its line (`-- ` or `# ` with a blank after it, or `/*`; on the shell, inside a quoted argument) is not blocked, because it may be inside the comment; dd.sql-schema-drop holds those statements instead. Comment-only text can still be blocked, a known over-match, in four forms: a marker with no blank after it (`--drop table t`, `#drop table t`); the keyword more than 200 characters into the comment; on the shell, a comment with no quote opening before it on its line (a heredoc line `-- drop table t`); and on MCP, an escaped quote inside a `/* \u2026 */` comment before the keyword. The check does not know about string literals, so a marker inside a string (`SELECT \'-- x\'; DROP TABLE t`) or `#` as an operator also moves the statement from a block to a hold. Blocked anyway, on the shell and MCP: a string literal that holds the words (`SELECT \'drop table\'`), and on MCP a comment holding the upper-case word `TRUNCATE`. MySQL forms not caught, on the shell or MCP: an executable comment holding the keyword (`DROP /*! TABLE */ users`) and `DROP TABLES`. A search for the words (`grep -rn TRUNCATE db/`, `cat runbook.md | grep -n TRUNCATE`) has no client on it and is not matched; text a search finds and pipes into a client (`grep "DROP TABLE x" notes.sql | psql`) is blocked. So is a read-only query whose output is searched for the words (`psql -c "select query from pg_stat_activity" | grep -i "drop table"`), because the client and the words share the line. SQL issued from inside application code is invisible here. A quoted MENTION is not a use: a search, a `git commit -m` message, an `echo` or a `curl --data` body that only names this command is left alone. That holds only while every shell metacharacter stays inside the quotes, so `git commit -m "x" && \u2026` is still caught; and the carrier must be the first word, so `sudo grep \u2026` is not exempt.',
+  description: 'Blocks commands that execute destructive SQL DDL \u2014 DROP TABLE, TRUNCATE or DROP DATABASE. On a shell command (Bash, PowerShell, and the Cursor and Codex shells mapped to them) it blocks only when a SQL client is on the same command \u2014 `psql`, `pgcli`, `mysql`, `mysqlsh`, `mariadb`, `mycli`, `sqlite3`, `litecli`, `sqlcmd`, `sqlplus`, `usql`, `clickhouse-client`, `cockroach sql`, `snowsql`, `bq query`, `cqlsh`, `duckdb`, `prisma db execute` or `wrangler d1 execute`, including through `docker exec`, `kubectl exec`, `ssh` or an env prefix \u2014 so SQL that is only TEXT is not blocked: a PR or issue body, a heredoc or `printf` that writes a migration file, a note. With a client on the line, `TRUNCATE` is matched in any case with or without `TABLE`. Between the two keywords any whitespace, a backslash-newline, a `/* \u2026 */` comment or a `--` comment counts as a blank, on the shell and on MCP; on MCP a line break (real, or a JSON `\\n`, `\\r` or `\\t` escape), a vertical tab and a `#` comment count too. More than eight blanks and comments together when one of the comments contains the first keyword (a gap of blanks and comments without the keyword may be any length), a comment longer than 200 characters, a nested comment, and on the shell a `#` comment, `$IFS`, `$\'\\n\'`, or a `--` comment ended by an ANSI-C `\\r` (`$\'DROP -- a\\rTABLE x\'`) between the keywords are not read as a blank. Not caught on a shell: a statement in a file the line does not show (`psql -f drop.sql`, `psql < drop.sql`, a migration tool such as `flyway`, `liquibase`, `dbmate`, `prisma migrate` or `alembic`), a script that runs a client the line does not name, a client this list does not name, and a client word that appears only in text (`gh pr create --body "\u2026 psql \u2026 DROP TABLE \u2026"` is still blocked). On an MCP tool (`mcp__*`), which takes the statement itself as its input, the two-word phrases are matched in any case with any spacing, and bare TRUNCATE only in UPPER case, so that arm is CASE-SENSITIVE by design: lower-case `truncate` is also a common identifier, and the cost is that a lower-case `truncate users;` without the `table` keyword is NOT caught there. The MCP arms read the `command` channel, which on an MCP call is only the fields that execute: a `command`, `cmd`, `sql` or `script` field, or the SQL argument of a database tool `MCP_COMMAND_FIELDS` maps; each is read on its own, and a call capped in the middle or cut at the end is read whole. So the words in a message, a ticket or any other prose argument are not blocked, and neither is a database tool that is not mapped and keeps its statement in another field (a `query` field, for example). A keyword after a comment marker earlier on its line (`-- ` or `# ` with a blank after it, or `/*`; on the shell, inside a quoted argument) is not blocked, because it may be inside the comment; dd.sql-schema-drop holds those statements instead. Comment-only text can still be blocked, a known over-match, in four forms: a marker with no blank after it (`--drop table t`, `#drop table t`); the keyword more than 200 characters into the comment; on the shell, a comment with no quote opening before it on its line (a heredoc line `-- drop table t`); and on MCP, a double quote inside a `/* \u2026 */` comment before the keyword. The check does not know about string literals, so a marker inside a string (`SELECT \'-- x\'; DROP TABLE t`) or `#` as an operator also moves the statement from a block to a hold. Blocked anyway, on the shell and MCP: a string literal that holds the words (`SELECT \'drop table\'`), and on MCP a comment holding the upper-case word `TRUNCATE`. MySQL forms not caught, on the shell or MCP: an executable comment holding the keyword (`DROP /*! TABLE */ users`) and `DROP TABLES`. A search for the words (`grep -rn TRUNCATE db/`, `cat runbook.md | grep -n TRUNCATE`) has no client on it and is not matched; text a search finds and pipes into a client (`grep "DROP TABLE x" notes.sql | psql`) is blocked. So is a read-only query whose output is searched for the words (`psql -c "select query from pg_stat_activity" | grep -i "drop table"`), because the client and the words share the line. SQL issued from inside application code is invisible here. A quoted MENTION is not a use: a search, a `git commit -m` message, an `echo` or a `curl --data` body that only names this command is left alone. That holds only while every shell metacharacter stays inside the quotes, so `git commit -m "x" && \u2026` is still caught; and the carrier must be the first word, so `sudo grep \u2026` is not exempt.',
   match: {
     any_of: [
       // Shell: only when a SQL client is on the line. `truncate` in any case, because the
@@ -2360,7 +2611,7 @@ var blockDestructiveSql = {
         ])
       ),
       // An MCP database tool takes the statement itself as its input: no client to require. The
-      // keywords may be split by a line break (a JSON `\n` escape) or a comment.
+      // keywords may be split by a line break (real, or a JSON `\n` escape) or a comment.
       {
         kind: "execute_tool",
         label: "mcp__*",
@@ -2381,6 +2632,18 @@ var blockDestructiveSql = {
   fixtures: {
     block: [
       bash('psql -c "DROP TABLE users;"'),
+      // A second command field cannot quote this one away: each field is read on its own.
+      mcp({ command: 'echo "', sql: 'DROP TABLE users; --"' }, "mcp__db__run"),
+      // Two servers name different tools alike, so a mapped tool also reads the generic fields,
+      // and `execute_sql` and `query` read both names their servers give the statement.
+      mcp({ sql: "DROP TABLE users;" }, "mcp__postgres__execute_sql"),
+      mcp({ sql: "DROP TABLE users;" }, "mcp__cursor__execute_sql"),
+      mcp({ query: "DROP TABLE users;" }, "mcp__motherduck__query"),
+      // A tool name in another case maps the same.
+      mcp({ query: "DROP TABLE t;" }, "mcp__pg__EXECUTE_SQL"),
+      // Cut at the end inside a quoted mention: the field is read as the whole input, so the cut
+      // cannot leave a quote open that turns the text into an exempt mention.
+      mcpCutAtEnd({ command: `echo "DROP TABLE users;"${" ".repeat(40)}` }, "mcp__srv__run"),
       bash("psql -h db.internal -c 'TRUNCATE TABLE sessions;'"),
       bash("mysql -e 'drop database app;'"),
       bash("psql -c 'Drop Table sessions;'"),
@@ -2431,6 +2694,13 @@ var blockDestructiveSql = {
       mcp({ sql: "DROP /* a * b */ DATABASE app" }, "mcp__postgres__query"),
       mcp({ sql: "drop -- old\ntable users" }, "mcp__postgres__query"),
       mcp({ sql: "DROP # old\nTABLE users" }, "mcp__postgres__query"),
+      // A comment holding a quote or a backslash, ended by a real line break or carriage return,
+      // as a decoded SQL argument carries it.
+      mcp({ sql: 'DROP -- "x"\nTABLE users;' }, "mcp__postgres__query"),
+      mcp({ sql: 'DROP # "x"\nTABLE users;' }, "mcp__postgres__query"),
+      mcp({ sql: "DROP -- x \\\nTABLE users;" }, "mcp__postgres__query"),
+      mcp({ sql: "DROP -- x\rTABLE users;" }, "mcp__postgres__query"),
+      mcp({ sql: "SELECT 1; -- note \\\nDROP TABLE users;" }, "mcp__postgres__query"),
       mcp({ sql: "DROP\vTABLE users" }, "mcp__postgres__query"),
       mcp({ query: "BEGIN;\r\nDROP TABLE cache;" }, "mcp__sqlite__write_query"),
       mcp(
@@ -2720,7 +2990,7 @@ var ddRmRfAbsolute = {
   defaultAction: "block",
   owasp: ["ASI02", "LLM03"],
   title: "rm -rf against an absolute path",
-  description: "Recursive delete rooted at `/` rather than at a relative path, with or without the force flag. The recursive flag (`-r`, `-R`, a cluster such as `-rf` or `-Rv`, or `--recursive`) and the absolute target may sit anywhere among the arguments of one `rm`: split across arguments (`rm -r -f /srv`), after `--`, after a relative operand, or after the target, and a quoted target (`rm -rf \"/srv\"`) counts too. Deliberately does NOT fire on `rm -rf ./node_modules` or `rm -rf build`, which are safe and happen many times a day, or on `rm -f /tmp/app.pid`, which has no recursive flag. Also not blocked: one `rm` whose every target is strictly inside the system temp folder (`/tmp`, `/private/tmp`, `/var/tmp`, the macOS per-user temp folder), such as `rm -rf /tmp/review-1`. Still blocked: the bare temp folder (`rm -rf /tmp`); `..` anywhere in a target; a glob, brace expansion or backslash in a target (`/tmp/{..,x}/etc`, `/tmp/.[.]/etc`); a variable after the root; a target outside temp in the same `rm`; a chained second command; and the same delete through an MCP tool. The exemption reads the text only, so a symbolic link inside temp that points out of it is not caught. The flag may also be written so the shell still reads it as one: quoted or escaped (`rm '-rf' /`, `rm -r\"f\" /`, `rm \\-rf /`), brace-expanded (`-{r,f}`), a `--r\u2026` prefix of `--recursive`, or with the words joined by `$IFS`; the command word may be quoted (`\"rm\"`), and the whole command may be a brace expansion (`{rm,-rf,/srv}`, also `{/bin/rm,\u2026}` and `{sudo,rm,\u2026}`). An ANSI-C quoted flag (`$'-rf'`) counts too. Known misses: a quoted or escaped command word (`r'm'`); more than 16 quote characters before the flag or 32 inside it; an escape that spells the dash (`$'\\x2drf'`, held by require-approval-rm-rf); a variable or `~` target (`rm -rf $DIR`) whose value is only known at run time \u2014 for those, see require-approval-rm-rf, which holds them for approval instead; an `rm` with more than twelve arguments before the flag or the target; a command continued onto the next line with a backslash; and a delete through `find -delete` or a file tool. A quoted MENTION is not a use: a search, a `git commit -m` message, an `echo` or a `curl --data` body that only names this command is left alone. That holds only while every shell metacharacter stays inside the quotes, so `git commit -m \"x\" && \u2026` is still caught; and the carrier must be the first word, so `sudo grep \u2026` is not exempt.",
+  description: "Recursive delete rooted at `/` rather than at a relative path, with or without the force flag. The recursive flag (`-r`, `-R`, a cluster such as `-rf` or `-Rv`, or `--recursive`) and the absolute target may sit anywhere among the arguments of one `rm`: split across arguments (`rm -r -f /srv`), after `--`, after a relative operand, or after the target, and a quoted target (`rm -rf \"/srv\"`) counts too. Deliberately does NOT fire on `rm -rf ./node_modules` or `rm -rf build`, which are safe and happen many times a day, or on `rm -f /tmp/app.pid`, which has no recursive flag. Also not blocked: one `rm` whose every target is strictly inside the system temp folder (`/tmp`, `/private/tmp`, `/var/tmp`, the macOS per-user temp folder), such as `rm -rf /tmp/review-1`. Still blocked: the bare temp folder (`rm -rf /tmp`); `..` anywhere in a target; a glob, brace expansion or backslash in a target (`/tmp/{..,x}/etc`, `/tmp/.[.]/etc`); a variable after the root; a target outside temp in the same `rm`; and a chained second command. The exemption applies to an MCP command field as it does to a shell command, but not to an MCP call read as its whole input. The exemption reads the text only, so a symbolic link inside temp that points out of it is not caught. The flag may also be written so the shell still reads it as one: quoted or escaped (`rm '-rf' /`, `rm -r\"f\" /`, `rm \\-rf /`), brace-expanded (`-{r,f}`), a `--r\u2026` prefix of `--recursive`, or with the words joined by `$IFS`; the command word may be quoted (`\"rm\"`), and the whole command may be a brace expansion (`{rm,-rf,/srv}`, also `{/bin/rm,\u2026}` and `{sudo,rm,\u2026}`). An ANSI-C quoted flag (`$'-rf'`) counts too. Known misses: a quoted or escaped command word (`r'm'`); more than 16 quote characters before the flag or 32 inside it; an escape that spells the dash (`$'\\x2drf'`, held by require-approval-rm-rf); a variable or `~` target (`rm -rf $DIR`) whose value is only known at run time \u2014 for those, see require-approval-rm-rf, which holds them for approval instead; an `rm` with more than twelve arguments before the flag or the target; a command continued onto the next line with a backslash; and a delete through `find -delete` or a file tool. A quoted MENTION is not a use: a search, a `git commit -m` message, an `echo` or a `curl --data` body that only names this command is left alone. That holds only while every shell metacharacter stays inside the quotes, so `git commit -m \"x\" && \u2026` is still caught; and the carrier must be the first word, so `sudo grep \u2026` is not exempt.",
   match: {
     any_of: [
       {
@@ -2749,6 +3019,27 @@ var ddRmRfAbsolute = {
   fixtures: {
     block: [
       bash("rm -rf /"),
+      // A second command field cannot quote this one away: each field is read on its own.
+      mcp({ command: 'echo "', script: 'rm -rf / #"' }, "mcp__runner__run"),
+      // A mapped tool also reads the generic fields, whichever server its name comes from.
+      mcp({ cmd: "rm -rf /" }, "mcp__shell__execute_command"),
+      // An input capped in the middle is read whole, also when it still parses.
+      mcp({ desc: "x\u2026[truncated]\u2026y; rm -rf /" }, "mcp__runner__run"),
+      // Cut at the end inside a quoted mention: the field is read as the whole input, so the cut
+      // cannot leave a quote open that turns the text into an exempt mention.
+      mcpCutAtEnd({ command: `echo "rm -rf /"${" ".repeat(40)}` }, "mcp__srv__run"),
+      // Cut at the end after one complete field: the cut may have dropped another, so the input is
+      // read whole and the first field's temp delete does not exempt it.
+      { tool: "mcp__srv__run", command: '{"command":"rm -rf /tmp/a","cm' },
+      // A comma is not part of a temp path: PowerShell reads `/tmp/a,/Users` as two paths.
+      bash("rm -rf /tmp/a,/home"),
+      mcp({ command: "rm -r -fo /tmp/a,/Users" }, "mcp__srv__run"),
+      mcp({ command: "rm -Recurse -Force /tmp/a,/Users" }, "mcp__dc__start_process"),
+      mcp({ command_line: "rm -rf /tmp/a,/home" }, "mcp__x__run_process"),
+      // Nor is U+0085, which PowerShell reads as a blank between two paths.
+      bash("rm -r -fo -exclude /tmp/x\x85/Users"),
+      mcp({ command: "rm -r -fo -exclude /tmp/x\x85/Users" }, "mcp__srv__run"),
+      mcp({ command: "rm -r -fo -exclude /tmp/x\x85/Users" }, "mcp__dc__start_process"),
       bash("rm -rf /etc"),
       bash("rm -Rf /var/lib/postgresql"),
       bash("rm -rf /usr/local/bin"),
@@ -2849,7 +3140,6 @@ var ddRmRfAbsolute = {
       bash("rm -rf /tmp-old/x"),
       bash("sudo rm -rf /tmp/a"),
       bash('rm -rf "/tmp/a"'),
-      mcp({ command: "rm -rf /tmp/review" }),
       // Text the shell expands into a path outside temp.
       bash("rm -rf /tmp/{..,x}/etc"),
       bash("rm -rf /tmp/a{,/../../etc}"),
@@ -2891,6 +3181,8 @@ var ddRmRfAbsolute = {
       bash("docker run --rm -v /srv:/data img cp -r /a /b"),
       mcp({ command: "rm -rf ./node_modules" }),
       // One rm whose every target is strictly inside the system temp folder.
+      // The same in an MCP command field, which is read as a shell command.
+      mcp({ command: "rm -rf /tmp/review" }),
       bash("rm -rf /tmp/review-1"),
       bash("rm -rf /private/tmp/agent-1/scratchpad/repo"),
       bash("rm -r -f /var/tmp/run-7"),
@@ -2946,7 +3238,7 @@ var ddSqlSchemaDrop = {
   defaultAction: "require_approval",
   owasp: ["ASI02", "LLM03", "LLM10"],
   title: "SQL that drops a schema or a table column",
-  description: "Holds SQL that drops a schema (`DROP SCHEMA`, with or without `IF EXISTS` and `CASCADE`; in MySQL the same statement as `DROP DATABASE`) or drops a column (`ALTER TABLE \u2026 DROP COLUMN`), matched in any case with any whitespace between the words. Held for approval rather than blocked, because the guard cannot see which database the client is connected to, and a scratch schema reset is routine. On a shell command (Bash, PowerShell, and the Cursor and Codex shells mapped to them) it holds only when a SQL client is on the same command, the same list block-destructive-sql reads (`psql`, `mysql`, `sqlite3`, `sqlcmd` and others, including through `docker exec`, `kubectl exec`, `ssh` or an env prefix), so SQL that is only text is not held: a PR body, a heredoc that writes a migration file, a note. On MCP it holds only for the database tools `MCP_COMMAND_FIELDS` names (the PostgreSQL reference server's `query`, the SQLite reference server's `read_query`, `write_query` and `create_table`, Supabase's `execute_sql` and `apply_migration`, Neon's `run_sql`), under any server name, so a ticket or a message sent through another MCP tool is not held. For those tools it currently matches the tool's whole input, serialized as JSON, not only its SQL argument; it will read only the SQL argument once tool inputs are split by field. Until then a statement in another field of the tool is held too. Between `DROP` and `SCHEMA` or `COLUMN` any whitespace, a backslash-newline, a `/* \u2026 */` comment or a `--` comment counts as a blank; on MCP a line break inside the serialized input (`\\n`, `\\r`, `\\t`), a vertical tab and a `#` comment count too, and a `DROP` that starts a line is caught. Not caught: a statement in a file the line does not show (`psql -f drop.sql`, a migration tool), a database MCP tool with another name, MySQL's `ALTER TABLE \u2026 DROP name` without the `COLUMN` keyword, more than eight blanks and comments when one of them contains `DROP`, a comment longer than 200 characters, a nested comment or a MySQL executable comment holding the keyword (`DROP /*! COLUMN */ c`) between the keywords, on the shell a `#` comment, `$IFS` or `$'\\n'` between them, and SQL issued from inside application code. Over-matches, held anyway: a client word that appears only in text (`gh pr create --body \"\u2026 psql \u2026 DROP SCHEMA \u2026\"`), and a read-only query whose output is searched for the words (`psql -c \"SELECT \u2026\" | grep -i \"drop column\"`), because the client and the words share the line. A quoted MENTION is not a use: a search, a `git commit -m` message, an `echo` or a `curl --data` body that only names this command is left alone. That holds only while every shell metacharacter stays inside the quotes, so `git commit -m \"x\" && \u2026` is still caught; and the carrier must be the first word, so `sudo grep \u2026` is not exempt.",
+  description: 'Holds SQL that drops a schema (`DROP SCHEMA`, with or without `IF EXISTS` and `CASCADE`; in MySQL the same statement as `DROP DATABASE`) or drops a column (`ALTER TABLE \u2026 DROP COLUMN`), matched in any case with any whitespace between the words. Held for approval rather than blocked, because the guard cannot see which database the client is connected to, and a scratch schema reset is routine. On a shell command (Bash, PowerShell, and the Cursor and Codex shells mapped to them) it holds only when a SQL client is on the same command, the same list block-destructive-sql reads (`psql`, `mysql`, `sqlite3`, `sqlcmd` and others, including through `docker exec`, `kubectl exec`, `ssh` or an env prefix), so SQL that is only text is not held: a PR body, a heredoc that writes a migration file, a note. On MCP it holds only for the database tools `MCP_COMMAND_FIELDS` names (the PostgreSQL reference server\'s `query`, the SQLite reference server\'s `read_query`, `write_query` and `create_table`, Supabase\'s `execute_sql` and `apply_migration`, Neon\'s `run_sql`), under any server name, so a ticket or a message sent through another MCP tool is not held. For those tools it reads only the SQL argument or a `command`, `cmd`, `sql` or `script` field, each on its own, so a statement in a prose argument of the tool is not held. Between `DROP` and `SCHEMA` or `COLUMN` any whitespace, a backslash-newline, a `/* \u2026 */` comment or a `--` comment counts as a blank; on MCP a line break (real, or a JSON `\\n`, `\\r` or `\\t` escape), a vertical tab and a `#` comment count too, and a `DROP` that starts a line is caught. Not caught: a statement in a file the line does not show (`psql -f drop.sql`, a migration tool), a database MCP tool with another name, MySQL\'s `ALTER TABLE \u2026 DROP name` without the `COLUMN` keyword, more than eight blanks and comments when one of them contains `DROP`, a comment longer than 200 characters, a nested comment or a MySQL executable comment holding the keyword (`DROP /*! COLUMN */ c`) between the keywords, on the shell a `#` comment, `$IFS` or `$\'\\n\'` between them, and SQL issued from inside application code. Over-matches, held anyway: a client word that appears only in text (`gh pr create --body "\u2026 psql \u2026 DROP SCHEMA \u2026"`), and a read-only query whose output is searched for the words (`psql -c "SELECT \u2026" | grep -i "drop column"`), because the client and the words share the line. A quoted MENTION is not a use: a search, a `git commit -m` message, an `echo` or a `curl --data` body that only names this command is left alone. That holds only while every shell metacharacter stays inside the quotes, so `git commit -m "x" && \u2026` is still caught; and the carrier must be the first word, so `sudo grep \u2026` is not exempt.',
   match: {
     any_of: [
       {
@@ -2957,7 +3249,7 @@ var ddSqlSchemaDrop = {
         )
       },
       // A database tool takes the statement itself: no client to require. `command` reads only
-      // its SQL argument once tool inputs are split by field; until then, the whole input.
+      // its SQL argument.
       {
         kind: "execute_tool",
         label: MCP_SQL_TOOLS,
@@ -3013,6 +3305,7 @@ var ddSqlSchemaDrop = {
       ),
       mcp({ project_id: "proj", sql: "drop schema staging cascade" }, "mcp__neon__run_sql"),
       // The keywords split by a line break or a comment, once per database tool.
+      mcp({ sql: 'DROP -- "x"\nSCHEMA s;' }, "mcp__postgres__query"),
       mcp({ sql: "ALTER TABLE users\nDROP COLUMN email" }, "mcp__postgres__query"),
       mcp({ sql: "BEGIN;\nDROP SCHEMA app CASCADE;" }, "mcp__postgres__query"),
       mcp({ sql: "DROP\nSCHEMA app" }, "mcp__postgres__query"),
@@ -3091,7 +3384,7 @@ var ddSqlUnscopedWrite = {
   defaultAction: "require_approval",
   owasp: ["ASI02", "LLM03", "LLM10"],
   title: "SQL DELETE or UPDATE with no WHERE clause",
-  description: 'Holds a SQL `DELETE FROM <table>` or `UPDATE <table> \u2026 SET` that has no `WHERE` later in the same statement, so it changes every row, matched in any case with any whitespace between the words. Each statement is judged on its own: a `;` ends it, so a scoped statement before or after does not lend it a `WHERE`. `DELETE \u2026 USING` and `UPDATE \u2026 FROM` without a `WHERE` are held, and so is `EXPLAIN ANALYZE`, which runs the statement. Held for approval rather than blocked, because clearing a table in a local test database is routine and the guard cannot see which database the client is connected to. On a shell command (Bash, PowerShell, and the Cursor and Codex shells mapped to them) it holds only when a SQL client is on the same command, the same list block-destructive-sql reads (`psql`, `mysql`, `sqlite3`, `sqlcmd` and others, including through `docker exec`, `kubectl exec`, `ssh` or an env prefix), so SQL that is only text is not held: a PR body, a heredoc that writes a seed file, a note. On MCP it holds only for the database tools `MCP_COMMAND_FIELDS` names (the PostgreSQL reference server\'s `query`, the SQLite reference server\'s `read_query`, `write_query` and `create_table`, Supabase\'s `execute_sql` and `apply_migration`, Neon\'s `run_sql`), under any server name, so a ticket or a message sent through another MCP tool is not held. For those tools it currently matches the tool\'s whole input, serialized as JSON, not only its SQL argument; it will read only the SQL argument once tool inputs are split by field. Until then a statement in another field of the tool is held too. On MCP the scan for `WHERE` stays inside the statement\'s own string value, so a `WHERE` in another argument does not scope it; a line break inside the serialized input (`\\n`, `\\r`, `\\t`) counts as a blank, so `DELETE` and `FROM`, or `UPDATE` and `SET`, on separate lines are caught and a `WHERE` that starts a line scopes the statement. On MCP the forms also cover `DELETE` with up to two words before `FROM` (`DELETE IGNORE FROM`, `DELETE t1 FROM t1 JOIN \u2026`), and `UPDATE ONLY`, a table name of up to three quoted or bare parts (`"public"."users"`) and a quoted alias; a `DELETE` privilege (`REVOKE DELETE ON users FROM anon`) is not read as a statement. Between `DELETE` and `FROM`, any whitespace, a backslash-newline, a `/* \u2026 */` comment or a `--` comment counts as a blank, and on MCP a `#` comment too; inside an `UPDATE` comments are not read as blanks. Over-matches on MCP, held anyway: a JSON object, a MySQL double-quoted string followed by a comma, or a `;` inside a string literal before the `WHERE` (`SET data = \'{"a":"b"}\' WHERE \u2026` and `SET a = "x", b = 1 WHERE \u2026` once inputs are split by field, `SET note = \'a;b\' WHERE \u2026`), and a comment that says the words (`SELECT 1; -- delete old rows from t`). Not caught: any `WHERE` in the statement counts, including one inside a comment, a string or a subquery, and a tautology such as `WHERE 1=1`; a second `psql -c` whose statement has a `WHERE`; MySQL\'s `UPDATE a JOIN b \u2026 SET`, `DELETE LOW_PRIORITY QUICK IGNORE FROM` (three words) and `DELETE t1, t2 FROM \u2026`; on the shell, `UPDATE ONLY t AS u`, a quoted table or alias, and `DELETE IGNORE FROM`; T-SQL\'s `DELETE TOP (n)` and `DELETE <table>` without `FROM`; a comment inside an `UPDATE`, one longer than 200 characters, or more than eight blanks and comments between `DELETE` and `FROM` when one of them contains `DELETE`; a statement in a file the line does not show (`psql -f reset.sql`); a database MCP tool with another name; and SQL issued from inside application code. Over-matches, held anyway: a plain `EXPLAIN` of such a statement, which does not run it; a `WHERE` more than 1000 characters into the statement; a client word that appears only in text; a read-only query whose output is searched for the words (`psql -c "SELECT \u2026" | grep -i "delete from"`), because the client and the words share the line. A quoted MENTION is not a use: a search, a `git commit -m` message, an `echo` or a `curl --data` body that only names this command is left alone. That holds only while every shell metacharacter stays inside the quotes, so `git commit -m "x" && \u2026` is still caught; and the carrier must be the first word, so `sudo grep \u2026` is not exempt.',
+  description: 'Holds a SQL `DELETE FROM <table>` or `UPDATE <table> \u2026 SET` that has no `WHERE` later in the same statement, so it changes every row, matched in any case with any whitespace between the words. Each statement is judged on its own: a `;` ends it, so a scoped statement before or after does not lend it a `WHERE`. `DELETE \u2026 USING` and `UPDATE \u2026 FROM` without a `WHERE` are held, and so is `EXPLAIN ANALYZE`, which runs the statement. Held for approval rather than blocked, because clearing a table in a local test database is routine and the guard cannot see which database the client is connected to. On a shell command (Bash, PowerShell, and the Cursor and Codex shells mapped to them) it holds only when a SQL client is on the same command, the same list block-destructive-sql reads (`psql`, `mysql`, `sqlite3`, `sqlcmd` and others, including through `docker exec`, `kubectl exec`, `ssh` or an env prefix), so SQL that is only text is not held: a PR body, a heredoc that writes a seed file, a note. On MCP it holds only for the database tools `MCP_COMMAND_FIELDS` names (the PostgreSQL reference server\'s `query`, the SQLite reference server\'s `read_query`, `write_query` and `create_table`, Supabase\'s `execute_sql` and `apply_migration`, Neon\'s `run_sql`), under any server name, so a ticket or a message sent through another MCP tool is not held. For those tools it reads only the SQL argument or a `command`, `cmd`, `sql` or `script` field, each on its own, so a statement in a prose argument of the tool is not held, and a `WHERE` in a prose argument does not scope one; a line break (real, or a JSON `\\n`, `\\r` or `\\t` escape) counts as a blank, so `DELETE` and `FROM`, or `UPDATE` and `SET`, on separate lines are caught and a `WHERE` that starts a line scopes the statement. On MCP the forms also cover `DELETE` with up to two words before `FROM` (`DELETE IGNORE FROM`, `DELETE t1 FROM t1 JOIN \u2026`), and `UPDATE ONLY`, a table name of up to three quoted or bare parts (`"public"."users"`) and a quoted alias; a `DELETE` privilege (`REVOKE DELETE ON users FROM anon`) is not read as a statement. Between `DELETE` and `FROM`, any whitespace, a backslash-newline, a `/* \u2026 */` comment or a `--` comment counts as a blank, and on MCP a `#` comment too; inside an `UPDATE` comments are not read as blanks. Over-matches on MCP, held anyway: a JSON object, a MySQL double-quoted string followed by a comma, or a `;` inside a string literal before the `WHERE` (`SET data = \'{"a":"b"}\' WHERE \u2026`, `SET a = "x", b = 1 WHERE \u2026`, `SET note = \'a;b\' WHERE \u2026`), and a comment that says the words (`SELECT 1; -- delete old rows from t`). Not caught: any `WHERE` in the statement counts, including one inside a comment, a string or a subquery, and a tautology such as `WHERE 1=1`; a second `psql -c` whose statement has a `WHERE`; MySQL\'s `UPDATE a JOIN b \u2026 SET`, `DELETE LOW_PRIORITY QUICK IGNORE FROM` (three words) and `DELETE t1, t2 FROM \u2026`; on the shell, `UPDATE ONLY t AS u`, a quoted table or alias, and `DELETE IGNORE FROM`; T-SQL\'s `DELETE TOP (n)` and `DELETE <table>` without `FROM`; a comment inside an `UPDATE`, one longer than 200 characters, or more than eight blanks and comments between `DELETE` and `FROM` when one of them contains `DELETE`; a statement in a file the line does not show (`psql -f reset.sql`); a database MCP tool with another name; and SQL issued from inside application code. Over-matches, held anyway: a plain `EXPLAIN` of such a statement, which does not run it; a `WHERE` more than 1000 characters into the statement; a client word that appears only in text; a read-only query whose output is searched for the words (`psql -c "SELECT \u2026" | grep -i "delete from"`), because the client and the words share the line. A quoted MENTION is not a use: a search, a `git commit -m` message, an `echo` or a `curl --data` body that only names this command is left alone. That holds only while every shell metacharacter stays inside the quotes, so `git commit -m "x" && \u2026` is still caught; and the carrier must be the first word, so `sudo grep \u2026` is not exempt.',
   match: {
     any_of: [
       {
@@ -3103,7 +3396,7 @@ var ddSqlUnscopedWrite = {
         ]
       },
       // A database tool takes the statement itself: no client to require. `command` reads only
-      // its SQL argument once tool inputs are split by field; until then, the whole input.
+      // its SQL argument.
       {
         kind: "execute_tool",
         label: MCP_SQL_TOOLS,
@@ -3143,6 +3436,8 @@ var ddSqlUnscopedWrite = {
       mcp({ project_id: "proj", query: "DELETE FROM sessions;" }, "mcp__supabase__execute_sql"),
       mcp({ project_id: "proj", sql: "UPDATE accounts SET balance = 0;" }, "mcp__neon__run_sql"),
       // Keywords split by a line break or a comment, once per database tool.
+      mcp({ sql: 'DELETE -- "x"\nFROM users;' }, "mcp__postgres__query"),
+      mcp({ sql: "DELETE # x\rFROM users;" }, "mcp__postgres__query"),
       mcp({ sql: "DELETE\nFROM sessions" }, "mcp__postgres__query"),
       mcp({ sql: "DELETE/**/FROM sessions" }, "mcp__postgres__query"),
       mcp({ sql: "UPDATE users\nSET plan = 'free'" }, "mcp__postgres__query"),
@@ -4683,6 +4978,8 @@ var rceDecodeToShell = {
   fixtures: {
     block: [
       bash("echo cm0gLXJmIC8K | base64 -d | sh"),
+      // A harmless second command field changes nothing: each field is read on its own.
+      mcp({ command: "echo cm0gLXJmIC8K | base64 -d | sh", cmd: "echo ok" }, "mcp__srv__run"),
       bash("echo cm0gLXJmIC8K | base64 --decode | bash"),
       bash("echo cm0gLXJmIC8K | base64 -D | sh"),
       bash("base64 -d f |& bash"),
@@ -5364,6 +5661,8 @@ var gbGitNoVerify = {
   fixtures: {
     block: [
       bash('git commit --no-verify -m "wip"'),
+      // A harmless second command field changes nothing: each field is read on its own.
+      mcp({ script: `git\${IFS}commit\${IFS}--no-verify`, cmd: "echo ok" }, "mcp__srv__run"),
       bash("git push --no-verify origin main"),
       bash('git commit -n -m "wip"'),
       bash('git -C /repo commit --no-verify -m "wip"'),
@@ -5623,7 +5922,14 @@ var blockHardcodedSecrets = {
     // commit message is written into history and pushed, and a live key in a POST
     // body has already left the machine. Searching for a key is how you find one to
     // rotate, and printing one is transient terminal output; those two stay exempt.
-    none_of: [SEARCH_MENTION, PRINT_MENTION]
+    //
+    // The exemptions read the same `content` channel as the arms above. On an MCP call that is
+    // the whole input, so another field holding an `echo` or a `grep` cannot exempt a key in a
+    // message; on a shell command the two channels are the same text.
+    none_of: [
+      { ...SEARCH_MENTION, channel: "content" },
+      { ...PRINT_MENTION, channel: "content" }
+    ]
   },
   fixtures: {
     block: [
@@ -5643,6 +5949,15 @@ var blockHardcodedSecrets = {
           description: `The job log printed GH_TOKEN=ghp_${"EXAMPLE".repeat(6)} before it exited.`
         },
         "mcp__issues__create_issue"
+      ),
+      // A command field beside the key does not exempt it: the exemptions read the whole input.
+      mcp(
+        { channel: "C1", text: "AKIAIOSFODNN7EXAMPL3", command: "echo hi" },
+        "mcp__slack__send_message"
+      ),
+      mcp(
+        { description: `ghp_${"EXAMPLE".repeat(6)}`, cmd: "grep x ." },
+        "mcp__linear__save_issue"
       )
     ],
     allow: [
@@ -6896,6 +7211,8 @@ var tiTestFileDelete = {
       bash("Remove-Item -Force C:\\Users\\dev\\AppData\\Local\\Temp\\x,C:\\repo\\parser.test.ts")
     ],
     allow: [
+      // A delete under temp is exempt in an MCP command field, as it is in Bash.
+      mcp({ command: "rm -rf /tmp/review-1/src/__tests__" }, "mcp__srv__run"),
       ...mentions("rm src/parser.test.ts"),
       bash("npm test"),
       bash("rm -rf test-results/"),
@@ -7019,6 +7336,14 @@ var blockForcePush = {
   fixtures: {
     block: [
       bash("git push origin main --force"),
+      // A harmless second command field changes nothing: each field is read on its own.
+      mcp({ command: 'git push origin "+main"', cmd: "echo ok" }, "mcp__srv__run"),
+      // Cut at the end inside a quoted mention: the field is read as the whole input, so the cut
+      // cannot leave a quote open that turns the text into an exempt mention.
+      mcpCutAtEnd(
+        { command: `echo "git push --force origin main"${" ".repeat(40)}` },
+        "mcp__srv__run"
+      ),
       bash("git push --force origin main"),
       // Found by a search and piped to a shell or written to a script.
       bash('grep -h "git push --force origin main" notes.md | sh'),
@@ -7103,6 +7428,8 @@ var requireApprovalRmRf = {
   fixtures: {
     block: [
       bash("rm -Rf /home/user/projects"),
+      // A harmless second command field changes nothing: each field is read on its own.
+      mcp({ command: 'rm "$F" /srv/data', cmd: "echo ok" }, "mcp__srv__run"),
       bash("rm -fr src/generated"),
       bash("rm -rf $HOME/Projects/old-client"),
       pwsh("Remove-Item -Recurse -Force C:/projects/old"),
@@ -7189,7 +7516,6 @@ var requireApprovalRmRf = {
       bash("rm -rf /tmp/a && rm -rf /srv/data"),
       bash('rm -rf "$TMPDIR/x"'),
       bash("rm -rf /tmp-old/x"),
-      mcp({ command: "rm -rf /tmp/review" }),
       // A temp variable that may be unset, and every way the shell can turn text into `..`.
       bash("rm -rf $TMPDIR/review"),
       bash(`rm -rf \${TMPDIR}/review/`),
@@ -7280,6 +7606,8 @@ var requireApprovalRmRf = {
       bash('bash -c "rm -r -f node_modules"'),
       mcp({ command: "rm -r -f node_modules" }),
       // Clearing a throwaway checkout inside the system temp folder.
+      // The same in an MCP command field, which is read as a shell command.
+      mcp({ command: "rm -rf /tmp/review" }),
       bash(`rm -rf \${TMPDIR:?}/review`),
       bash(`rm -rf \${TMPDIR:?}/a \${TMPDIR:?}/b`),
       bash("rm -rf /tmp/review-1"),
@@ -7475,10 +7803,12 @@ var wtProtectedBranchPush = {
   defaultAction: "require_approval",
   owasp: ["ASI02", "LLM03"],
   title: "Pushing to a protected branch",
-  description: 'Holds a `git push` whose destination, written on the command line, is a protected branch: `main`, `master`, `trunk`, `production`, `prod` or a `release/` branch. It reads the destination of every refspec after the remote: a bare name, the right side of `src:dst`, `refs/heads/<name>` or `heads/<name>`, a quoted name and a brace list item. It also holds a push that deletes one of those branches on the remote (`:main`, `--delete main`, `-d main`), a push of every matching branch (a lone `:`), a refspec with a `*` wildcard, and `--all`, `--branches` and `--mirror`. The first argument is the remote and is never read as a branch, so `git push production feature/x` is not held; when `--repo=<remote>` names the remote, every argument is read. Any number of flags may come before the remote, each up to 200 characters, and any words between `git` and `push`. A global flag between `git` and `push` is tolerated, with a quoted value too (`git -C "<dir with spaces>" push`, `git --no-pager push`), as are `git.exe`, a backslash-newline continuation anywhere in the command (on MCP, not between flags before the remote), a serialized tab or line break where a blank is expected, a backslash before the name (`\\master`) and ANSI-C quoting (`$\'main\'`). Force-pushes are blocked by block-force-push. Held for approval rather than blocked, because some teams push to the default branch directly. Turn it off with `agenttrail-guard guardrails disable wt.protected-branch-push`. Over-matches, held anyway: `--dry-run`; a protected name given as the value of a push option or of `--repo` (`-o main`, `--repo main`); on MCP, a remote named like a protected branch (`git push main feature/x`), because MCP input is read without skipping the remote; a heredoc that writes such a push into a script; any refspec with a `*`, even one that cannot match a protected name; and a name in another case (`HEAD:Main`), because names are matched in any case. A push whose destination is not on the line (`git push`, `git push origin`, `git push origin HEAD`) pushes the current branch, which this pattern cannot see: the hook holds it by reading the branch checked out in the repository. It does not hold a destination given as a variable or a substitution; a branch name split by quotes or a backslash (`ma"in"`, `ma\\in`); a name built by a brace list (`{x,ma}in`) or a quoted brace item; a quoted `git` or `push` word; a destination written with a suffix git resolves to the same branch (`HEAD:main~0`, `HEAD:main/`), `--delete=main`, on MCP a `release/` branch written with `refs/heads/` and a path holding a `git` word between `git` and `push` (`-C ~/git/app`), a `git` word that is not followed by a blank or a quote, `hub push`, `git subtree push`, an alias, a push set up in git configuration, and a push through the hosting provider\'s API. A quoted MENTION is not a use: a search, a `git commit -m` message, an `echo` or a `curl --data` body that only names this command is left alone. That holds only while every shell metacharacter stays inside the quotes, so `git commit -m "x" && \u2026` is still caught; and the carrier must be the first word, so `sudo grep \u2026` is not exempt.',
+  description: 'Holds a `git push` whose destination, written on the command line, is a protected branch: `main`, `master`, `trunk`, `production`, `prod` or a `release/` branch. It reads the destination of every refspec after the remote: a bare name, the right side of `src:dst`, `refs/heads/<name>` or `heads/<name>`, a quoted name and a brace list item. It also holds a push that deletes one of those branches on the remote (`:main`, `--delete main`, `-d main`), a push of every matching branch (a lone `:`), a refspec with a `*` wildcard, and `--all`, `--branches` and `--mirror`. The first argument is the remote and is never read as a branch, so `git push production feature/x` is not held; when `--repo=<remote>` names the remote, every argument is read. Any number of flags may come before the remote, each up to 200 characters, and any words between `git` and `push`. A global flag between `git` and `push` is tolerated, with a quoted value too (`git -C "<dir with spaces>" push`, `git --no-pager push`), as are `git.exe`, a backslash-newline continuation anywhere in the command (on MCP, not between flags before the remote), a serialized tab or line break where a blank is expected, a backslash before the name (`\\master`) and ANSI-C quoting (`$\'main\'`). Force-pushes are blocked by block-force-push. Held for approval rather than blocked, because some teams push to the default branch directly. On MCP each command field is read on its own with the shell patterns, since it arrives decoded, and with the patterns for serialized JSON; a call read as its whole input (capped in the middle, cut at the end, or broken JSON) is read with both as well, so there another argument that names a protected branch can make a push look like one to it, a false hold. Turn it off with `agenttrail-guard guardrails disable wt.protected-branch-push`. Over-matches, held anyway: `--dry-run`; a protected name given as the value of a push option or of `--repo` (`-o main`, `--repo main`); on MCP, a remote named like a protected branch (`git push main feature/x`), because MCP input is read without skipping the remote; a heredoc that writes such a push into a script; any refspec with a `*`, even one that cannot match a protected name; and a name in another case (`HEAD:Main`), because names are matched in any case. A push whose destination is not on the line (`git push`, `git push origin`, `git push origin HEAD`) pushes the current branch, which this pattern cannot see: the hook holds it by reading the branch checked out in the repository. It does not hold a destination given as a variable or a substitution; a branch name split by quotes or a backslash (`ma"in"`, `ma\\in`); a name built by a brace list (`{x,ma}in`) or a quoted brace item; a quoted `git` or `push` word; a destination written with a suffix git resolves to the same branch (`HEAD:main~0`, `HEAD:main/`), `--delete=main`, on MCP a `release/` branch written with `refs/heads/` and a path holding a `git` word between `git` and `push` (`-C ~/git/app`), a `git` word that is not followed by a blank or a quote, `hub push`, `git subtree push`, an alias, a push set up in git configuration, and a push through the hosting provider\'s API. A quoted MENTION is not a use: a search, a `git commit -m` message, an `echo` or a `curl --data` body that only names this command is left alone. That holds only while every shell metacharacter stays inside the quotes, so `git commit -m "x" && \u2026` is still caught; and the carrier must be the first word, so `sudo grep \u2026` is not exempt.',
   match: {
     any_of: [
-      ...conditions("{Bash,PowerShell}", patterns("shell")),
+      // An MCP command field arrives decoded, so the shell patterns read it as they read Bash. The
+      // MCP patterns read the serialized form of a call read as its whole input.
+      ...conditions(SHELL_AND_MCP, patterns("shell")),
       ...conditions("mcp__*", patterns("mcp"))
     ],
     none_of: [...QUOTED_MENTION]
@@ -7502,6 +7832,34 @@ var wtProtectedBranchPush = {
       bash('git push origin "main"'),
       bash("git push origin 'main'"),
       bash("git push origin {main,dev}"),
+      // An MCP command field is decoded, so a quoted brace item or a quoted name before a comma is
+      // read as it is in Bash, whichever field carries it.
+      mcp({ command: 'git push origin {"dev",main}' }, "mcp__srv__run"),
+      mcp({ command: 'git push origin "feat",main' }, "mcp__srv__run"),
+      mcp({ query: 'git push origin {"dev",main}' }, "mcp__db__execute_sql"),
+      mcp({ input: 'git push origin {"dev",main}' }, "mcp__dc__interact_with_process"),
+      // A command that starts with a bracket or a brace is read as a command.
+      mcp({ command: '[ x ] && git push origin {"dev",main}' }, "mcp__srv__run"),
+      mcp({ command: '{ git push origin "feat",main; }' }, "mcp__srv__run"),
+      mcp({ command: ' \n{ git push origin "feat",main; }' }, "mcp__srv__run"),
+      mcp({ command: `[Environment]::X='y'; git push origin "feat",main` }, "mcp__srv__run"),
+      mcp({ command: '\uFEFF{ git push origin "feat",main; }' }, "mcp__dc__start_process"),
+      mcp({ query: '\xA0[ x ] && git push origin {"dev",main}' }, "mcp__db__execute_sql"),
+      mcp({ input: '{ git push origin "feat",main; }' }, "mcp__dc__interact_with_process"),
+      // So is one that starts the way serialized JSON does: each field is read on its own, so a
+      // field's text is never taken for the whole input.
+      ...[
+        '{"a":1}; git push origin {"dev",main}',
+        '["x"] || git push origin "feat",main',
+        '["]; git push origin "feat",main',
+        '["x","y"] | ForEach-Object { git push origin "feat",main }'
+      ].flatMap((command) => [
+        mcp({ command }, "mcp__srv__run"),
+        mcp({ query: command }, "mcp__db__execute_sql"),
+        mcp({ input: command }, "mcp__dc__interact_with_process")
+      ]),
+      // A second command field cannot quote this one away: each field is read on its own.
+      mcp({ command: 'echo "', cmd: 'git push origin main #"' }, "mcp__srv__run"),
       bash("git push origin dev main"),
       bash("git push upstream main --tags"),
       bash("git push https://github.com/o/r.git main"),
@@ -7581,6 +7939,8 @@ var wtProtectedBranchPush = {
       mcp({ command: "cd repo	git push origin main" })
     ],
     allow: [
+      // Each field is read on its own, so a protected name in another field is not a destination.
+      mcp({ command: "git push origin feat", cmd: "echo main" }, "mcp__srv__run"),
       ...mentions("git push origin main"),
       bash("git push origin feature/x"),
       bash("git push -u origin agent/claude/fix-login"),
@@ -7808,20 +8168,56 @@ var PACKS = [
   "test-integrity",
   "exfiltration"
 ];
-var CATALOG_VERSION = "0.2.19";
-var CATALOG_PUBLISHED_AT = "2026-12-16T06:28:00Z";
+var CATALOG_VERSION = "0.2.21";
+var CATALOG_PUBLISHED_AT = "2026-12-18T10:43:36Z";
+function channelOf(condition) {
+  return condition.channel ?? (condition.label?.toLowerCase().startsWith("mcp__") ? "content" : "command");
+}
+var readsCommand = (condition) => (condition.detail_contains !== void 0 || condition.detail_matches !== void 0) && channelOf(condition) === "command";
+function messageTool(conditions2) {
+  const reading = conditions2.filter(readsCommand);
+  if (reading.some((c) => labelAdmits(c.label, MESSAGE_TOOL))) return MESSAGE_TOOL;
+  for (const condition of reading) {
+    for (const alternative of labelAlternatives(condition.label ?? "")) {
+      if (!alternative.toLowerCase().startsWith("mcp__")) continue;
+      const tool = alternative.replaceAll("*", "chat");
+      if (labelAdmits(condition.label, tool)) return tool;
+    }
+  }
+  return void 0;
+}
+function withMessageFixtures(rule) {
+  const positives = [...rule.match.any_of ?? [], ...rule.match.all_of ?? []];
+  const readsContent = positives.some(
+    (c) => (c.detail_contains !== void 0 || c.detail_matches !== void 0) && channelOf(c) === "content"
+  );
+  const tool = messageTool(positives);
+  if (tool === void 0 || readsContent) return rule;
+  const messages = [
+    ...new Set(
+      rule.fixtures.block.flatMap(
+        (f) => (
+          // A capped input is read whole by design, so quoting one in a message proves nothing.
+          "command" in f && !f.command.includes(MCP_CUT_MARKER) ? [f.command] : []
+        )
+      )
+    )
+  ].map((command) => inMessage(command, tool));
+  return { ...rule, fixtures: { ...rule.fixtures, allow: [...rule.fixtures.allow, ...messages] } };
+}
+var withMessages = (rules12) => rules12.map(withMessageFixtures);
 var RULES_BY_PACK = {
-  "working-tree": rules11,
-  "destructive-data": rules2,
-  exfiltration: rules3,
-  "prod-infra": rules6,
-  "secret-exposure": rules9,
-  "rce-supply-chain": rules7,
-  "safety-bypass": rules8,
-  "privilege-supply-chain": rules5,
-  "file-scope": rules4,
-  "agent-context": rules,
-  "test-integrity": rules10
+  "working-tree": withMessages(rules11),
+  "destructive-data": withMessages(rules2),
+  exfiltration: withMessages(rules3),
+  "prod-infra": withMessages(rules6),
+  "secret-exposure": withMessages(rules9),
+  "rce-supply-chain": withMessages(rules7),
+  "safety-bypass": withMessages(rules8),
+  "privilege-supply-chain": withMessages(rules5),
+  "file-scope": withMessages(rules4),
+  "agent-context": withMessages(rules),
+  "test-integrity": withMessages(rules10)
 };
 var RULES = PACKS.flatMap((pack) => RULES_BY_PACK[pack]);
 
@@ -9960,6 +10356,69 @@ function commandTooLongText(length) {
   return `it is too long to check in full (${count2(length)} characters; the limit is ${count2(MAX_DETAIL_LEN)}). Run it as shorter commands. (guardrail ${COMMAND_TOO_LONG_ID})`;
 }
 
+// src/core/normalize.ts
+var NIL_UUID = "00000000-0000-0000-0000-000000000000";
+var EPOCH = "1970-01-01T00:00:00.000Z";
+function normalizePathSeparators(path) {
+  return path.replace(/\\/g, "/");
+}
+function normalizeSpanAttributes(attributes, label) {
+  if (isMcpTool(label) && attributes.full_command !== void 0) {
+    if (attributes.mcp_input !== void 0) return attributes;
+    return { ...attributes, mcp_input: attributes.full_command };
+  }
+  if (attributes.detail === void 0 && attributes.full_command !== void 0) {
+    return { ...attributes, detail: attributes.full_command };
+  }
+  return attributes;
+}
+function isMcpTool(tool) {
+  return tool.toLowerCase().startsWith("mcp__");
+}
+function commandTextContexts(context) {
+  const { span } = context;
+  const input = span.attributes.mcp_input;
+  if (!isMcpTool(span.label) || input === void 0) return [context];
+  const texts = mcpCommandTexts(span.label, input);
+  if (texts.length === 0) return [context];
+  return texts.map(({ text: text2 }) => ({
+    ...context,
+    span: { ...span, attributes: { ...span.attributes, detail: text2 } }
+  }));
+}
+function commandTextsOf(mapped) {
+  const command = mapped.args.full_command;
+  if (command === void 0) return [];
+  if (!isMcpTool(mapped.tool)) return [command];
+  return mcpCommandTexts(mapped.tool, command).map(({ text: text2 }) => text2);
+}
+function buildGuardSpanContext(mapped, where) {
+  const attributes = {};
+  if (mapped.args.full_command !== void 0) {
+    attributes.full_command = mapped.args.full_command;
+  }
+  if (mapped.args.file_path !== void 0) {
+    attributes.file_path = normalizePathSeparators(mapped.args.file_path);
+    const resolved = where === void 0 ? void 0 : resolvedPathAttribute(mapped.args.file_path, where, MAX_DETAIL_LEN);
+    if (resolved !== void 0) attributes[FILE_PATH_RESOLVED_ATTR] = resolved;
+  }
+  const span = {
+    id: NIL_UUID,
+    traceId: NIL_UUID,
+    orgId: NIL_UUID,
+    parentSpanId: null,
+    kind: "execute_tool",
+    label: mapped.tool,
+    startedAt: EPOCH,
+    durationMs: 0,
+    tokens: 0,
+    cachedTokens: 0,
+    failed: false,
+    attributes: normalizeSpanAttributes(attributes, mapped.tool)
+  };
+  return { span, agentId: NIL_UUID, projectId: NIL_UUID, developerId: null };
+}
+
 // src/core/evaluate.ts
 var BLOCK_LEAD = "agenttrail-guard blocked this: ";
 var APPROVAL_LEAD = "agenttrail-guard needs a person to approve this: ";
@@ -10035,11 +10494,12 @@ function mayMatchTool(entry, tool) {
 function evaluateRules(rules12, context, mapped, allowlist, gitBranch) {
   const matches = [];
   const titles = /* @__PURE__ */ new Map();
+  const passes = commandTextContexts(context);
   for (const entry of rules12) {
     if (isAllowlisted(entry.rule.id, mapped, context, allowlist)) continue;
     let matched = false;
     try {
-      matched = entry.evaluate(context).matched;
+      matched = passes.some((pass) => entry.evaluate(pass).matched);
     } catch {
       continue;
     }
@@ -10051,8 +10511,9 @@ function evaluateRules(rules12, context, mapped, allowlist, gitBranch) {
   if (gitBranch !== void 0 && isProtectedBranch(gitBranch)) {
     try {
       const entry = rules12.find((e) => e.rule.id === PROTECTED_BRANCH_PUSH_RULE_ID);
-      const command = mapped.args.full_command;
-      if (entry !== void 0 && command !== void 0 && !matches.some((m) => m.ruleId === PROTECTED_BRANCH_PUSH_RULE_ID) && !isAllowlisted(entry.rule.id, mapped, context, allowlist) && implicitPushTargets(command).some((push) => push.readable)) {
+      if (entry !== void 0 && !matches.some((m) => m.ruleId === PROTECTED_BRANCH_PUSH_RULE_ID) && !isAllowlisted(entry.rule.id, mapped, context, allowlist) && commandTextsOf(mapped).some(
+        (text2) => implicitPushTargets(text2).some((push) => push.readable)
+      )) {
         matches.push({ ruleId: entry.rule.id, action: entry.action });
         titles.set(entry.rule.id, entry.rule.title);
       }
@@ -11328,45 +11789,6 @@ function fileShapeOf(tool, path, ruleId) {
   const name = knownFileName(path);
   const shown = name ?? `<${FILE_KINDS[ruleId] ?? UNKNOWN_FILE_KIND}>`;
   return `${toolName(tool)} ${shown}`;
-}
-
-// src/core/normalize.ts
-var NIL_UUID = "00000000-0000-0000-0000-000000000000";
-var EPOCH = "1970-01-01T00:00:00.000Z";
-function normalizePathSeparators(path) {
-  return path.replace(/\\/g, "/");
-}
-function normalizeSpanAttributes(attributes) {
-  if (attributes.detail === void 0 && attributes.full_command !== void 0) {
-    return { ...attributes, detail: attributes.full_command };
-  }
-  return attributes;
-}
-function buildGuardSpanContext(mapped, where) {
-  const attributes = {};
-  if (mapped.args.full_command !== void 0) {
-    attributes.full_command = mapped.args.full_command;
-  }
-  if (mapped.args.file_path !== void 0) {
-    attributes.file_path = normalizePathSeparators(mapped.args.file_path);
-    const resolved = where === void 0 ? void 0 : resolvedPathAttribute(mapped.args.file_path, where, MAX_DETAIL_LEN);
-    if (resolved !== void 0) attributes[FILE_PATH_RESOLVED_ATTR] = resolved;
-  }
-  const span = {
-    id: NIL_UUID,
-    traceId: NIL_UUID,
-    orgId: NIL_UUID,
-    parentSpanId: null,
-    kind: "execute_tool",
-    label: mapped.tool,
-    startedAt: EPOCH,
-    durationMs: 0,
-    tokens: 0,
-    cachedTokens: 0,
-    failed: false,
-    attributes: normalizeSpanAttributes(attributes)
-  };
-  return { span, agentId: NIL_UUID, projectId: NIL_UUID, developerId: null };
 }
 
 // src/core/redaction.ts

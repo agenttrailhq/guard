@@ -27,6 +27,12 @@
  * command text. The hook reads the branch (`core/git-branch.ts`) and passes it in; when it is
  * protected, the rule is enabled and not allowlisted for this call, and the command has such a
  * push (`core/implicit-push.ts`), the rule's own match is added. The branch can only ADD a match.
+ *
+ * ── An MCP call is evaluated once per command text ───────────────────────────
+ * On an MCP call each guardrail is evaluated once per command text (`commandTextContexts` in
+ * `core/normalize.ts`), its exemptions included, and matches the call when it matches in any one.
+ * Never condition by condition across texts: an exemption that matched one field would then
+ * exempt a command in another. A push that names no destination is looked for in the same texts.
  */
 
 import picomatch from "picomatch";
@@ -40,6 +46,7 @@ import {
   PROTECTED_BRANCH_PUSH_RULE_ID,
 } from "./implicit-push.js";
 import { COMMAND_TOO_LONG_ID, commandTooLongText } from "./long-command.js";
+import { commandTextContexts, commandTextsOf } from "./normalize.js";
 import type { CompiledRule } from "./rules.js";
 import type { AllowlistEntry, GuardDecision, MappedCall, RuleMatch } from "./types.js";
 
@@ -232,12 +239,14 @@ function evaluateRules(
   // The titles of the rules that matched, kept here rather than on `RuleMatch`: the title
   // is wanted only for the message, and the decision log records ids.
   const titles = new Map<string, string>();
+  // One context per command text on an MCP call, else `context` alone.
+  const passes = commandTextContexts(context);
 
   for (const entry of rules) {
     if (isAllowlisted(entry.rule.id, mapped, context, allowlist)) continue;
     let matched = false;
     try {
-      matched = entry.evaluate(context).matched;
+      matched = passes.some((pass) => entry.evaluate(pass).matched);
     } catch {
       // A malformed predicate must never crash enforcement — skip it.
       continue;
@@ -253,13 +262,13 @@ function evaluateRules(
   if (gitBranch !== undefined && isProtectedBranch(gitBranch)) {
     try {
       const entry = rules.find((e) => e.rule.id === PROTECTED_BRANCH_PUSH_RULE_ID);
-      const command = mapped.args.full_command;
       if (
         entry !== undefined &&
-        command !== undefined &&
         !matches.some((m) => m.ruleId === PROTECTED_BRANCH_PUSH_RULE_ID) &&
         !isAllowlisted(entry.rule.id, mapped, context, allowlist) &&
-        implicitPushTargets(command).some((push) => push.readable)
+        commandTextsOf(mapped).some((text) =>
+          implicitPushTargets(text).some((push) => push.readable),
+        )
       ) {
         matches.push({ ruleId: entry.rule.id, action: entry.action });
         titles.set(entry.rule.id, entry.rule.title);

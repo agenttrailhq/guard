@@ -7,7 +7,8 @@
  * | `Edit`, `Write`, `Read`, `NotebookEdit`| `file_path`    | `file_path`/`notebook_path` |
  * | `Grep`, `Glob`                         | `file_path`    | the searched path, see below|
  * | `WebSearch`                            | `full_command` | `tool_input.query`          |
- * | `mcp__*`                               | `full_command` | the serialized input        |
+ * | `mcp__*`                               | `full_command` | the serialized input; the   |
+ * |                                        |                | normalizer splits it        |
  *
  * ── Search reads files, so `Grep` and `Glob` are file tools ──────────────────
  * Both were absent from the matcher in `plugin/hooks/hooks.json` and fell to the
@@ -51,6 +52,11 @@
  * decided on the part they saw (`core/long-command.ts`).
  *
  * ── The MCP serialization traps, documented beside the mapper ─────────
+ * The mapper keeps the whole serialized input. The normalizer splits it (`normalize.ts`): a
+ * `command` rule reads each field the tool runs, decoded and on its own (`mcpCommandTexts` from
+ * `@agenttrail/guardrails/mcp`), and a `content` rule reads the whole input. So traps 1 and 2
+ * apply only to `content` rules, and to an input read whole because no field can be read on its
+ * own (cut, capped, or not a closed JSON object).
  * 1. Key names match as TEXT — a rule containing `token` fires on any input with a
  *    field merely NAMED token.
  * 2. JSON escaping alters the bytes, so shell-syntax patterns do not transfer: a

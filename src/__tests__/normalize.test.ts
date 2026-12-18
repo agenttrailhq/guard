@@ -6,11 +6,16 @@
  * command rule silently stops matching. So the alias is tested EXHAUSTIVELY over its
  * whole behavioral surface — every combination of absent / empty / present for both
  * keys, both branches, and the non-mutation guarantee — not a happy-path sample.
+ *
+ * On an MCP call (`mcp__*`) there is no alias: the whole input goes to `mcp_input`, and the engine
+ * reads one command text at a time (`commandTextContexts`). Those cases follow the 18.
  */
 
 import { describe, expect, it } from "vitest";
 import {
   buildGuardSpanContext,
+  commandTextContexts,
+  commandTextsOf,
   normalizePathSeparators,
   normalizeSpanAttributes,
 } from "../core/normalize.js";
@@ -41,13 +46,13 @@ describe("normalizeSpanAttributes — every input state", () => {
           const source = build(detail, cmd, extra);
           const expected =
             detail === undefined && cmd !== undefined ? { ...source, detail: cmd } : source;
-          expect(normalizeSpanAttributes(source)).toEqual(expected);
+          expect(normalizeSpanAttributes(source, "Bash")).toEqual(expected);
         });
 
         it(`does not mutate its input: ${label}`, () => {
           const source = build(detail, cmd, extra);
           const before = { ...source };
-          normalizeSpanAttributes(source);
+          normalizeSpanAttributes(source, "Bash");
           expect(source).toEqual(before);
         });
       }
@@ -58,29 +63,100 @@ describe("normalizeSpanAttributes — every input state", () => {
   // The check is `=== undefined`, not truthiness; these two rows are where that shows.
 
   it("an EMPTY-STRING detail is present, and blocks the alias", () => {
-    const out = normalizeSpanAttributes({ detail: "", full_command: "rm -rf /" });
+    const out = normalizeSpanAttributes({ detail: "", full_command: "rm -rf /" }, "Bash");
     expect(out.detail).toBe("");
   });
 
   it("an EMPTY-STRING full_command is present, and IS aliased", () => {
-    const out = normalizeSpanAttributes({ full_command: "" });
+    const out = normalizeSpanAttributes({ full_command: "" }, "Bash");
     expect(out.detail).toBe("");
   });
 
   it("aliases full_command into detail when detail is absent", () => {
-    expect(normalizeSpanAttributes({ full_command: "git reset --hard" }).detail).toBe(
+    expect(normalizeSpanAttributes({ full_command: "git reset --hard" }, "Bash").detail).toBe(
       "git reset --hard",
     );
   });
 
   it("leaves an existing detail alone rather than overwriting it", () => {
-    const out = normalizeSpanAttributes({ detail: "kept", full_command: "ignored" });
+    const out = normalizeSpanAttributes({ detail: "kept", full_command: "ignored" }, "Bash");
     expect(out.detail).toBe("kept");
   });
 
   it("returns the SAME object when it does not alias (no needless copy)", () => {
     const source = { detail: "kept" };
-    expect(normalizeSpanAttributes(source)).toBe(source);
+    expect(normalizeSpanAttributes(source, "Bash")).toBe(source);
+  });
+});
+
+describe("normalizeSpanAttributes — an MCP call", () => {
+  it("puts the whole input in mcp_input and sets no detail", () => {
+    const source = { full_command: '{"command":"ls"}' };
+    expect(normalizeSpanAttributes(source, "mcp__srv__run")).toEqual({
+      full_command: '{"command":"ls"}',
+      mcp_input: '{"command":"ls"}',
+    });
+    expect(normalizeSpanAttributes(source, "MCP__SRV__RUN").detail).toBeUndefined();
+  });
+
+  it("does not mutate its input, keeps an existing mcp_input, and leaves a call without input", () => {
+    const source = { full_command: "x" };
+    normalizeSpanAttributes(source, "mcp__srv__run");
+    expect(source).toEqual({ full_command: "x" });
+    const kept = { full_command: "x", mcp_input: "y" };
+    expect(normalizeSpanAttributes(kept, "mcp__srv__run")).toBe(kept);
+    const none = { file_path: "/a" };
+    expect(normalizeSpanAttributes(none, "mcp__srv__run")).toBe(none);
+  });
+
+  it("aliases as before for a tool that only looks like MCP", () => {
+    expect(normalizeSpanAttributes({ full_command: "ls" }, "mcp_srv").detail).toBe("ls");
+  });
+});
+
+describe("commandTextContexts and commandTextsOf — one text per field that runs", () => {
+  const call = (tool: string, input: unknown) => {
+    const full_command = typeof input === "string" ? input : JSON.stringify(input);
+    return { tool, args: { full_command } };
+  };
+  const details = (tool: string, input: unknown) =>
+    commandTextContexts(buildGuardSpanContext(call(tool, input))).map(
+      (c) => c.span.attributes.detail,
+    );
+
+  it("reads a mapped tool's field, decoded, and not its prose", () => {
+    const input = { sql: "BEGIN;\nDROP TABLE t;", project_id: "p1" };
+    expect(details("mcp__postgres__query", input)).toEqual(["BEGIN;\nDROP TABLE t;"]);
+    expect(details("mcp__dc__start_process", { command: "ls \u00e9" })).toEqual(["ls é"]);
+  });
+
+  it("reads each command field of an unmapped tool on its own", () => {
+    const input = { command: 'echo "', script: 'rm -rf / #"', note: "x" };
+    expect(details("mcp__srv__run", input)).toEqual(['echo "', 'rm -rf / #"']);
+    expect(commandTextsOf(call("mcp__srv__run", input))).toEqual(['echo "', 'rm -rf / #"']);
+  });
+
+  it("gives a message tool one pass with no command text", () => {
+    const input = { session_id: "s1", message: "rm -rf / and git commit --no-verify" };
+    expect(details("mcp__chat__send_message", input)).toEqual([undefined]);
+    expect(details("mcp__srv__run", { command: "" })).toEqual([undefined]);
+    expect(commandTextsOf(call("mcp__srv__run", { message: "rm -rf /" }))).toEqual([]);
+  });
+
+  it("reads the whole input where no field can be read on its own", () => {
+    const cut = '{"command":"rm -rf /tmp/a","cm';
+    expect(details("mcp__srv__run", cut)).toEqual([cut]);
+    const capped = '{"command":"x…[truncated]…y"}';
+    expect(details("mcp__srv__run", capped)).toEqual([capped]);
+    expect(details("mcp__postgres__query", '["DROP TABLE t;"]')).toEqual(['["DROP TABLE t;"]']);
+    expect(details("mcp__srv__run", '["rm -rf /"]')).toEqual([undefined]);
+  });
+
+  it("leaves any other call as it is", () => {
+    const context = buildGuardSpanContext(call("Bash", "rm -rf /"));
+    expect(commandTextContexts(context)).toEqual([context]);
+    expect(commandTextsOf(call("Bash", "rm -rf /"))).toEqual(["rm -rf /"]);
+    expect(commandTextsOf({ tool: "Read", args: { file_path: "/a" } })).toEqual([]);
   });
 });
 

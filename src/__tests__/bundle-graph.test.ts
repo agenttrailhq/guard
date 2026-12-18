@@ -97,8 +97,15 @@ function hookBundleGraph(
   return [...seen].sort();
 }
 
-/** The package imports the hook graph makes. Anything new here is new code in the hook bundle. */
-const HOOK_PACKAGE_IMPORTS = ["@agenttrail/guardrails/guardrails", "picomatch"];
+/**
+ * The package imports the hook graph makes. Anything new here is new code in the hook bundle.
+ * `@agenttrail/guardrails/mcp` is the MCP field split, which imports nothing itself.
+ */
+const HOOK_PACKAGE_IMPORTS = [
+  "@agenttrail/guardrails/guardrails",
+  "@agenttrail/guardrails/mcp",
+  "picomatch",
+];
 
 describe("the import reader", () => {
   it("reports a value import and a side-effect import", () => {
