@@ -9305,10 +9305,36 @@ function isJsonObject(text) {
     return false;
   }
 }
+function repeatsTopLevelKey(text) {
+  const seen = /* @__PURE__ */ new Set();
+  let depth = 0;
+  let i = 0;
+  while (i < text.length) {
+    const c = text[i];
+    if (c === '"') {
+      let j = i + 1;
+      while (j < text.length && text[j] !== '"') j += text[j] === "\\" ? 2 : 1;
+      const quoted2 = text.slice(i, j + 1);
+      i = j + 1;
+      if (depth !== 1) continue;
+      while (i < text.length && /\s/.test(text[i])) i++;
+      if (text[i] !== ":") continue;
+      const key = JSON.parse(quoted2);
+      if (seen.has(key)) return true;
+      seen.add(key);
+      continue;
+    }
+    if (c === "{" || c === "[") depth++;
+    else if (c === "}" || c === "]") depth--;
+    i++;
+  }
+  return false;
+}
 function mcpTextsOf(tool, input) {
   const texts = mcpCommandTexts(tool, input);
-  if (texts.length > 0) return texts.map(({ text }) => text);
-  return isJsonObject(input) ? [] : [input];
+  if (texts.some(({ whole }) => whole)) return texts.map(({ text }) => text);
+  if (!isJsonObject(input) || repeatsTopLevelKey(input)) return [input];
+  return texts.map(({ text }) => text);
 }
 function commandTextContexts(context) {
   const { span } = context;

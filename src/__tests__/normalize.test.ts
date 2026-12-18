@@ -1,3 +1,4 @@
+// cspell:words ommand
 /**
  * `normalizeSpanAttributes`, `normalizePathSeparators` and `buildGuardSpanContext`.
  *
@@ -154,6 +155,19 @@ describe("commandTextContexts and commandTextsOf — one text per field that run
     const capped = '{"command":"x…[truncated]…y"}';
     expect(details("mcp__srv__run", capped)).toEqual([capped]);
     expect(details("mcp__postgres__query", '["DROP TABLE t;"]')).toEqual(['["DROP TABLE t;"]']);
+  });
+
+  it("reads an object that names a top-level key twice whole, however the key is spelled", () => {
+    for (const text of [
+      '{"command":"rm -rf /","command":"ls"}',
+      '{"command":"rm -rf /","command":""}',
+      '{"command":"rm -rf /", "\\u0063ommand" : "ls"}',
+      '{"message":"hi","message":"rm -rf /"}',
+    ]) {
+      expect(details("mcp__srv__run", text)).toEqual([text]);
+    }
+    expect(details("mcp__srv__run", '{"a":{"k":1,"k":2},"command":"ls"}')).toEqual(["ls"]);
+    expect(details("mcp__srv__run", '{"a":"\\"command\\":","command":"ls"}')).toEqual(["ls"]);
   });
 
   it("reads text that is not a JSON object whole, on any tool", () => {

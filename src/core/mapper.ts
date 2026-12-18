@@ -166,10 +166,15 @@ export function lengthIfCut(s: string): { uncheckedLength?: number } {
 /**
  * `mapped` with `text` as its command, for testing a piece of a call's text against some
  * guardrails (the `scan` verify checks). The piece is not the call, so it carries no
- * `uncheckedLength`: whether the CALL was too long to check is decided once, on the call.
+ * `uncheckedLength`: whether the CALL was too long to check is decided once, on the call. It
+ * keeps `serializedInput`, so the piece is read the way the call's own text is.
  */
 export function withCommandText(mapped: MappedCall, text: string): MappedCall {
-  return { tool: mapped.tool, args: { ...mapped.args, full_command: text } };
+  return {
+    tool: mapped.tool,
+    args: { ...mapped.args, full_command: text },
+    ...(mapped.serializedInput === true ? { serializedInput: true as const } : {}),
+  };
 }
 
 /** Keep the FIRST `MAX_DETAIL_LEN` chars. */
