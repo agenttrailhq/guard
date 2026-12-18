@@ -65,19 +65,23 @@ export function normalizePathSeparators(path: string): string {
  *
  * ── An MCP call is read one command text at a time ──────────────────────────────
  * An MCP tool's `full_command` is its serialized input, most of which is never run: a chat
- * message, an issue description. On a call whose tool is `mcp__*`, the whole input goes to
- * `mcp_input`, which `content` conditions read, and `detail` is left unset here. The command
+ * message, an issue description. When the mapper serialized an MCP call's input
+ * (`serializedInput`, set by the mapper where it serializes, never inferred from the tool's
+ * name, whose case a mapper may not accept), the whole input goes to `mcp_input`, which
+ * `content` conditions read, and `detail` is left unset here. A call the mapper did not
+ * serialize keeps the alias, whatever its name. The command
  * texts, the fields that execute, each decoded, come from `mcpCommandTexts` in
- * `@agenttrail/guardrails/mcp`, and `commandTextContexts` gives the engine one context per text
+ * `@agenttrail/guardrails/mcp` (or the whole input, when it is not a JSON object: see
+ * `mcpTextsOf`), and `commandTextContexts` gives the engine one context per text
  * with `detail` set to it. The engine evaluates each guardrail once per context and counts it as
  * matched when any one matches (`core/evaluate.ts`), so a field can never change how another is
  * read, and an exemption matched in one field never exempts a command in another.
  */
 export function normalizeSpanAttributes(
   attributes: Readonly<Record<string, string>>,
-  label: string,
+  serializedInput = false,
 ): Readonly<Record<string, string>> {
-  if (isMcpTool(label) && attributes.full_command !== undefined) {
+  if (serializedInput && attributes.full_command !== undefined) {
     if (attributes.mcp_input !== undefined) return attributes;
     return { ...attributes, mcp_input: attributes.full_command };
   }
@@ -87,27 +91,45 @@ export function normalizeSpanAttributes(
   return attributes;
 }
 
-/** Is `tool` an MCP tool? The prefix is matched in any case, as a label glob is. */
-export function isMcpTool(tool: string): boolean {
-  return tool.toLowerCase().startsWith("mcp__");
+/** Is `text` a JSON object (not an array, not a string, not BOM-led)? */
+function isJsonObject(text: string): boolean {
+  try {
+    const value: unknown = JSON.parse(text);
+    return value !== null && typeof value === "object" && !Array.isArray(value);
+  } catch {
+    return false;
+  }
 }
 
 /**
- * The contexts the engine evaluates a call in: one per command text on an MCP call, with
- * `detail` set to that text, and `context` itself for any other call.
+ * The command texts of an MCP call's serialized input: `mcpCommandTexts`, or, when that finds
+ * none in text that is not a JSON object (a plain string, an array, a BOM-led object), the
+ * whole text. Such an input has no fields to tell a message from a command, so it is read as
+ * the command it may be, as it was before the split. Empty only for a JSON object with no field
+ * that runs.
+ */
+export function mcpTextsOf(tool: string, input: string): readonly string[] {
+  const texts = mcpCommandTexts(tool, input);
+  if (texts.length > 0) return texts.map(({ text }) => text);
+  return isJsonObject(input) ? [] : [input];
+}
+
+/**
+ * The contexts the engine evaluates a call in: one per command text on an MCP call whose input
+ * the mapper serialized, with `detail` set to that text, and `context` itself for any other call.
  *
  * An MCP call with no command text (a message tool, an input with no field that executes) is one
  * context with no `detail`, so only `content` conditions can match it. Where no field can be read
- * on its own (an input the cap cut, or that is not a closed JSON object), `mcpCommandTexts` gives
- * the whole input as the one text, so the call is read as it was before the split.
+ * on its own (an input the cap cut, or that is not a closed JSON object), the whole input is the
+ * one text, so the call is read as it was before the split.
  */
 export function commandTextContexts(context: SpanContext): readonly SpanContext[] {
   const { span } = context;
   const input = span.attributes.mcp_input;
-  if (!isMcpTool(span.label) || input === undefined) return [context];
-  const texts = mcpCommandTexts(span.label, input);
+  if (input === undefined) return [context];
+  const texts = mcpTextsOf(span.label, input);
   if (texts.length === 0) return [context];
-  return texts.map(({ text }) => ({
+  return texts.map((text) => ({
     ...context,
     span: { ...span, attributes: { ...span.attributes, detail: text } },
   }));
@@ -120,8 +142,8 @@ export function commandTextContexts(context: SpanContext): readonly SpanContext[
 export function commandTextsOf(mapped: MappedCall): readonly string[] {
   const command = mapped.args.full_command;
   if (command === undefined) return [];
-  if (!isMcpTool(mapped.tool)) return [command];
-  return mcpCommandTexts(mapped.tool, command).map(({ text }) => text);
+  if (mapped.serializedInput !== true) return [command];
+  return mcpTextsOf(mapped.tool, command);
 }
 
 /**
@@ -166,7 +188,7 @@ export function buildGuardSpanContext(mapped: MappedCall, where?: PathContext): 
     tokens: 0,
     cachedTokens: 0,
     failed: false,
-    attributes: normalizeSpanAttributes(attributes, mapped.tool),
+    attributes: normalizeSpanAttributes(attributes, mapped.serializedInput === true),
   };
 
   return { span, agentId: NIL_UUID, projectId: NIL_UUID, developerId: null };

@@ -244,19 +244,25 @@ describe("each tool in a session file is evaluated as the table says", () => {
       "CallMcpTool → mcp__<server>__<toolName> on the arguments",
       "CallMcpTool",
       { server: "db", toolName: "run", arguments: { sql: "select 1" } },
-      [{ tool: "mcp__db__run", args: { full_command: '{"sql":"select 1"}' } }],
+      [
+        {
+          tool: "mcp__db__run",
+          args: { full_command: '{"sql":"select 1"}' },
+          serializedInput: true,
+        },
+      ],
     ],
     [
       "CallMcpTool with nothing → an empty name and {}",
       "CallMcpTool",
       {},
-      [{ tool: "mcp____", args: { full_command: "{}" } }],
+      [{ tool: "mcp____", args: { full_command: "{}" }, serializedInput: true }],
     ],
     [
       "CallDynamicTool → mcp__<namespace>__<toolName> on the arguments",
       "CallDynamicTool",
       { namespace: "browser", toolName: "open", arguments: { tab: 1 }, mcpDetails: {} },
-      [{ tool: "mcp__browser__open", args: { full_command: '{"tab":1}' } }],
+      [{ tool: "mcp__browser__open", args: { full_command: '{"tab":1}' }, serializedInput: true }],
     ],
     [
       "WebSearch → WebSearch on the search term",

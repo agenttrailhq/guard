@@ -8,7 +8,8 @@
  * | `Grep`, `Glob`                         | `file_path`    | the searched path, see below|
  * | `WebSearch`                            | `full_command` | `tool_input.query`          |
  * | `mcp__*`                               | `full_command` | the serialized input; the   |
- * |                                        |                | normalizer splits it        |
+ * |                                        |                | normalizer splits it (the   |
+ * |                                        |                | call is `serializedInput`)  |
  *
  * ── Search reads files, so `Grep` and `Glob` are file tools ──────────────────
  * Both were absent from the matcher in `plugin/hooks/hooks.json` and fell to the
@@ -215,6 +216,7 @@ export function mapToolCall(payload: PreToolUsePayload): MappedCall {
   const args: { full_command?: string; file_path?: string } = {};
   // The whole value the command channel was cut from, when there is one.
   let command: string | undefined;
+  let serialized = false;
 
   if (SHELL_TOOLS.has(tool)) {
     if (typeof input.command === "string") command = input.command;
@@ -232,6 +234,7 @@ export function mapToolCall(payload: PreToolUsePayload): MappedCall {
     // Middle-truncated, unlike every other channel — see the header.
     command = safeStringify(input);
     args.full_command = capMiddle(command);
+    serialized = true;
   } else {
     // Unknown/other built-in — including `WebFetch`, deliberately. Best-effort:
     // carry a command and/or a file path if the payload happens to have one.
@@ -240,5 +243,10 @@ export function mapToolCall(payload: PreToolUsePayload): MappedCall {
     if (typeof input.file_path === "string") args.file_path = input.file_path;
   }
 
-  return { tool, args, ...(command === undefined ? {} : lengthIfCut(command)) };
+  return {
+    tool,
+    args,
+    ...(command === undefined ? {} : lengthIfCut(command)),
+    ...(serialized ? { serializedInput: true as const } : {}),
+  };
 }

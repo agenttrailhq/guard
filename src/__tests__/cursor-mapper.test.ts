@@ -226,6 +226,7 @@ describe("MCP", () => {
     expect(only(fixture("pre-tool-use-mcp"))).toEqual({
       tool: "mcp__cursor__echo",
       args: { full_command: '{"text":"hello"}' },
+      serializedInput: true,
     });
   });
 
@@ -255,7 +256,11 @@ describe("MCP", () => {
     const cyclic: Record<string, unknown> = {};
     cyclic.self = cyclic;
     const mapped = only({ hook_event_name: "preToolUse", tool_name: "MCP:x", tool_input: cyclic });
-    expect(mapped).toEqual({ tool: "mcp__cursor__x", args: { full_command: "" } });
+    expect(mapped).toEqual({
+      tool: "mcp__cursor__x",
+      args: { full_command: "" },
+      serializedInput: true,
+    });
   });
 });
 

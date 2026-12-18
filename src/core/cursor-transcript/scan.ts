@@ -124,6 +124,7 @@ function mcpCall(group: unknown, toolName: unknown, args: unknown): MappedCall {
     tool: `mcp__${stringOr(group)}__${stringOr(toolName)}`,
     args: { full_command: capMiddle(raw) },
     ...lengthIfCut(raw),
+    serializedInput: true,
   };
 }
 

@@ -319,7 +319,8 @@ tool, and the fields the guardrail library maps for known tools (`start_process`
 `execute_sql` → `query` and `sql`, and so on). A guardrail is checked once per such field and
 matches when it matches any one, so a chat message or an issue description that quotes a
 command is not that command, and a second field cannot change how the first is read. An input
-cut at the end, or not a closed JSON object, is read whole. To read the whole input instead, as
+cut at the end, not a closed JSON object, or not a JSON object at all (a plain string, an array)
+is read whole. To read the whole input instead, as
 a guardrail that looks for a leaked key does, add `"channel": "content"` to the condition; a
 condition whose label starts with `mcp__` and sets no channel reads the whole input too. To hold
 every call to a server whatever it sends, name it with no detail matcher:
@@ -327,7 +328,18 @@ every call to a server whatever it sends, name it with no detail matcher:
 
 Up to version 0.4.37 a condition with no label, or `*`, read the whole serialized input of an
 MCP call, so it matched words in any argument. It now reads only the fields that run; add
-`"channel": "content"` to keep the old reading.
+`"channel": "content"` to keep the old reading. The channel is decided for each condition on its
+own: in `"all_of": [{ "label": "mcp__x__*" }, { "detail_contains": ["…"] }]` the second
+condition has no label, so it reads only the fields that run. To keep it reading the whole
+input, put the label on that same condition, or add `"channel": "content"` to it.
+
+A command in a field guard does not read is no longer checked by command rules, built-in or
+your own. That covers a field with another name (`code`, `args`, `statement`, or `input` on a
+tool the library does not map), a field name in another case (`Command`), a command nested in
+an object or inside an array, and a SQL tool the library does not map (`run` or `exec` with a
+`query` field). To keep such a server covered, hold it by name
+(`"label": "mcp__<server>__*"`, which reads the whole input), or add `"channel": "content"` to
+the condition.
 
 Validate it against Guard's own evaluator, then add it:
 
