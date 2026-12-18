@@ -11,6 +11,17 @@ For this package, breaking means a change to the installed hook entry (which sil
 the guard checking an existing install until it is re-approved) or a removed command or flag;
 adding a command, a flag, or support for a new agent is a feature.
 
+## [0.4.38](https://github.com/agenttrailhq/guard/compare/v0.4.37...v0.4.38) (2026-12-18)
+
+### Features
+
+* check an MCP call's command rules against the fields it runs ([e602057](https://github.com/agenttrailhq/guard/commit/e602057433a82503562408e0ddc7ddf177d4d2f3))
+
+### Bug Fixes
+
+* read an MCP call's fields only when its input was serialized ([9a2dee8](https://github.com/agenttrailhq/guard/commit/9a2dee833caf64bb81cf42cc05331ed40f5ef091))
+* read an MCP input whole when it names a key twice ([be29455](https://github.com/agenttrailhq/guard/commit/be29455e36c8ec2cf7c06289990bb44cf036c3a3))
+
 ## [0.4.37](https://github.com/agenttrailhq/guard/compare/v0.4.36...v0.4.37) (2026-12-16)
 
 ### Bug Fixes
