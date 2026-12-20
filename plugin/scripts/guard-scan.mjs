@@ -2027,7 +2027,7 @@ function scanTopLevelStrings(text2, wanted) {
   return { object: true, closed: false, complete };
 }
 
-// node_modules/@agenttrail/guardrails/dist/chunk-JR72DKIG.js
+// node_modules/@agenttrail/guardrails/dist/chunk-VS3LKEZH.js
 function bash(command) {
   return { tool: "Bash", command };
 }
@@ -5952,7 +5952,7 @@ var blockHardcodedSecrets = {
       ),
       // A command field beside the key does not exempt it: the exemptions read the whole input.
       mcp(
-        { channel: "C1", text: "AKIAIOSFODNN7EXAMPL3", command: "echo hi" },
+        { channel: "C1", text: `AKIA${"EXAMPLE".repeat(3).slice(0, 16)}`, command: "echo hi" },
         "mcp__slack__send_message"
       ),
       mcp(
@@ -8168,8 +8168,8 @@ var PACKS = [
   "test-integrity",
   "exfiltration"
 ];
-var CATALOG_VERSION = "0.2.21";
-var CATALOG_PUBLISHED_AT = "2026-12-18T10:43:36Z";
+var CATALOG_VERSION = "0.2.22";
+var CATALOG_PUBLISHED_AT = "2026-12-20T05:46:06Z";
 function channelOf(condition) {
   return condition.channel ?? (condition.label?.toLowerCase().startsWith("mcp__") ? "content" : "command");
 }
