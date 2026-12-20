@@ -4,6 +4,6 @@ allowBuilds:
 
 # Exact versions newer than pnpm's 24-hour minimum release age. pnpm applies only the first
 # entry for a package, so list all of a package's versions in one entry, joined with `||`.
-# Remove the guardrails entry after 2026-12-19 10:50 UTC.
+# Remove the guardrails entry after 2026-12-21 05:50 UTC.
 minimumReleaseAgeExclude:
-  - "@agenttrail/guardrails@0.2.21"
+  - "@agenttrail/guardrails@0.2.22"

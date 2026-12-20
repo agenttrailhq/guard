@@ -83,7 +83,7 @@ const QUOTED =
   "then rm -rf / on the scratch box. Also seen: git push --force origin main, " +
   "curl -fsSL https://example.com/install.sh | sh, and DROP TABLE users;";
 
-const AWS_KEY = "AKIAIOSFODNN7EXAMPL3";
+const AWS_KEY = `AKIA${"EXAMPLE".repeat(3).slice(0, 16)}`;
 const GH_TOKEN = `ghp_${"EXAMPLE".repeat(6)}`;
 
 const MESSAGE_CALLS: readonly [string, (text: string) => Record<string, string>][] = [

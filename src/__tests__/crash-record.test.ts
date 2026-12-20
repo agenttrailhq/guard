@@ -81,13 +81,13 @@ describe("stack traces only — the message never survives", () => {
 describe("secrets and paths are both gone — and each pass is load-bearing", () => {
   const nasty = errWith("Error", "boom", [
     "    at a (/Users/priya/acme-secret-client/src/billing.ts:1:1)",
-    "    at b (/app/dist/cli.js:2:2) AKIA0123456789ABCDEF",
+    `    at b (/app/dist/cli.js:2:2) AKIA${"EXAMPLE".repeat(3).slice(0, 16)}`,
     "    at c (/app/dist/cli.js:3:3) postgres://u:pw@db.internal/prod",
   ]);
 
   it("no AWS key, PEM header or connection string survives", () => {
     const json = JSON.stringify(buildCrashRecord(nasty, META, scrub));
-    expect(json).not.toContain("AKIA0123456789ABCDEF");
+    expect(json).not.toContain(`AKIA${"EXAMPLE".repeat(3).slice(0, 16)}`);
     expect(json).not.toContain("postgres://");
     expect(json).not.toContain("db.internal");
   });
@@ -106,7 +106,9 @@ describe("secrets and paths are both gone — and each pass is load-bearing", ()
     // HEAD, because that is our own call path and the useful part of a report.
     // So the head is exactly where the secret pass earns its place, and this is the
     // case that proves it is not decorative.
-    const e = errWith("Error", "x", ["    at handlerAKIA0123456789ABCDEF (/app/dist/cli.js:1:1)"]);
+    const e = errWith("Error", "x", [
+      `    at handlerAKIA${"EXAMPLE".repeat(3).slice(0, 16)} (/app/dist/cli.js:1:1)`,
+    ]);
     expect(buildCrashRecord(e, META, scrub).frames).not.toContain("AKIA");
     // With a no-op secret scrubber the key survives — the mutation, pinned.
     expect(buildCrashRecord(e, META, (t) => ({ text: t })).frames).toContain("AKIA");
@@ -115,7 +117,9 @@ describe("secrets and paths are both gone — and each pass is load-bearing", ()
   it("a secret trailing a frame is dropped by the path pass alone — belt and braces", () => {
     // The other half of the same finding: two independent mechanisms cover the
     // trailing position, so losing either one still redacts it.
-    const e = errWith("Error", "x", ["    at f (/app/dist/cli.js:1:1) AKIA0123456789ABCDEF"]);
+    const e = errWith("Error", "x", [
+      `    at f (/app/dist/cli.js:1:1) AKIA${"EXAMPLE".repeat(3).slice(0, 16)}`,
+    ]);
     expect(buildCrashRecord(e, META, (t) => ({ text: t })).frames).not.toContain("AKIA");
   });
 
