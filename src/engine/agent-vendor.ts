@@ -7,6 +7,7 @@ export const AGENT_VENDORS = [
   "aider",
   "windsurf",
   "github-copilot",
+  "grok",
 ] as const;
 
 export type AgentVendor = (typeof AGENT_VENDORS)[number];
@@ -22,6 +23,7 @@ export const AGENT_VENDOR_LABELS: Readonly<Record<AgentVendor, string>> = {
   aider: "Aider",
   windsurf: "Windsurf",
   "github-copilot": "GitHub Copilot",
+  grok: "Grok Build CLI",
 };
 
 export function isAgentVendor(value: unknown): value is AgentVendor {
