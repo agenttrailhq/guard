@@ -11,6 +11,12 @@ For this package, breaking means a change to the installed hook entry (which sil
 the guard checking an existing install until it is re-approved) or a removed command or flag;
 adding a command, a flag, or support for a new agent is a feature.
 
+## [0.4.40](https://github.com/agenttrailhq/guard/compare/v0.4.39...v0.4.40) (2026-12-21)
+
+### Bug Fixes
+
+* **deps:** use guardrails 0.2.24 ([599e080](https://github.com/agenttrailhq/guard/commit/599e0804cb177bf7c4e668d7c99f7f8eea5300aa))
+
 ## [0.4.39](https://github.com/agenttrailhq/guard/compare/v0.4.38...v0.4.39) (2026-12-20)
 
 ### Bug Fixes
