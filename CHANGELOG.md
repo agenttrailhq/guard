@@ -11,6 +11,12 @@ For this package, breaking means a change to the installed hook entry (which sil
 the guard checking an existing install until it is re-approved) or a removed command or flag;
 adding a command, a flag, or support for a new agent is a feature.
 
+## [0.4.41](https://github.com/agenttrailhq/guard/compare/v0.4.40...v0.4.41) (2026-12-22)
+
+### Features
+
+* recognize grok as an agent vendor ([2aaa3c7](https://github.com/agenttrailhq/guard/commit/2aaa3c74e7f25e4443d20196cf8b789255abef1f))
+
 ## [0.4.40](https://github.com/agenttrailhq/guard/compare/v0.4.39...v0.4.40) (2026-12-21)
 
 ### Bug Fixes
