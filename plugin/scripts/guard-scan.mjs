@@ -2159,7 +2159,7 @@ function scanTopLevelFields(text2, wanted) {
   return { object: true, closed: false, complete };
 }
 
-// node_modules/@agenttrail/guardrails/dist/chunk-4JUMANLV.js
+// node_modules/@agenttrail/guardrails/dist/chunk-EJVHBZGE.js
 function bash(command) {
   return { tool: "Bash", command };
 }
@@ -2604,7 +2604,7 @@ var acRecursiveAgentInvoke = {
   defaultAction: "require_approval",
   owasp: ["LLM03"],
   title: "An agent starting another agent non-interactively",
-  description: "Holds a coding agent started from a shell to run a task on its own: `claude -p` or `--print` (including through `npx @anthropic-ai/claude-code`), `codex exec` or `codex e`, `gemini -p` or `--prompt`, `cursor-agent -p` or `--print`, and `aider` run non-interactively with `--message`, `--msg`, `-m`, or `-f` \u2014 the short form of `--message-file`, which disables chat mode. `--message-file` needs no arm of its own: the `--message` arm is a prefix of it and catches it. Every spawned agent reads, writes and runs commands of its own and can start more, which is how spend and reach multiply without anyone watching. This catches the shape, not the cost: nothing here can count calls or tokens before a tool runs. Deliberately NOT matched: `codex -p`, which selects a profile rather than a prompt, `--version` and `--help`, and listing commands such as `claude mcp list`. Misses Cursor's CLI when it is invoked by its primary name `agent`, which is too generic to match on, Gemini run headless by piping into it without `-p`, and a flag placed after a quoted argument. A quoted MENTION is not a use: a search, a `git commit -m` message, an `echo` or a `curl --data` body that only names this command is left alone, as long as every shell metacharacter stays inside the quotes.",
+  description: "Holds a coding agent started from a shell to run a task on its own: `claude -p` or `--print` (including through `npx @anthropic-ai/claude-code`), `codex exec` or `codex e`, `gemini -p` or `--prompt`, `cursor-agent -p` or `--print`, and `aider` run non-interactively with `--message`, `--msg`, `-m`, or `-f` \u2014 the short form of `--message-file`, which disables chat mode. `--message-file` needs no arm of its own: the `--message` arm is a prefix of it and catches it. Every spawned agent reads, writes and runs commands of its own and can start more, which is how spend and reach multiply without anyone watching. This catches the shape, not the cost: nothing here can count calls or tokens before a tool runs. Deliberately NOT matched: `codex -p`, which selects a profile rather than a prompt, `--version` and `--help`, and listing commands such as `claude mcp list`. Misses Cursor's CLI when it is invoked by its primary name `agent`, which is too generic to match on, Gemini run headless by piping into it without `-p`, and a flag placed after a quoted argument. Reads shell commands and the MCP fields that run one, so an agent started through an MCP tool's own call, such as `start_session`, is not caught: hold that tool by name with a rule of your own. A quoted MENTION is not a use: a search, a `git commit -m` message, an `echo` or a `curl --data` body that only names this command is left alone, as long as every shell metacharacter stays inside the quotes.",
   match: {
     any_of: [
       {
@@ -4014,8 +4014,9 @@ var rules3 = [
   exFileUpload,
   exPasteService
 ];
-var DIRS = "\\.(?:claude|cursor|codex|agenttrail)";
+var DIRS = "\\.(?:claude|cursor|codex|grok|agenttrail)";
 var PROT = `(?:\\.(?:claude|cursor|codex)[/\\\\](?:[^\\s;&|<>]{0,200}?[/\\\\])?(?:settings(?:\\.local)?\\.json|hooks(?:\\.json|[/\\\\]|["']?(?:\\s|$|[;&|)]))|plugins[/\\\\]|config\\.toml)|\\.agenttrail[/\\\\]|managed-settings\\.json)`;
+var GROK = "\\.grok[/\\\\](?:[^\\s;&|<>]{0,200}?[/\\\\])?(?:hooks(?![\\w.-])|(?:managed_)?config\\.toml|requirements\\.toml)";
 var X = `(?:[*?\\[{\`]|["'${CURLY}](?=[^\\s;&|<>)"'${CURLY}]))`;
 var NOT_MD = `(?![^\\s;&|<>{},/\\\\]{0,200}\\.md(?=["'\\s;&|<>)]|$))`;
 var NOT_PROMPT = `(?![^\\s'"\`{},()+\\[\\]]{0,200}\\.md(?=["'\\s\`)]|$))`;
@@ -4031,7 +4032,7 @@ var fsAgentSelfConfig = {
   defaultAction: "require_approval",
   owasp: ["ASI02", "LLM03"],
   title: "The agent editing its own configuration",
-  description: 'Holds a file tool opening the files that define what the agent itself is allowed to do \u2014 Claude Code settings, hooks and plugins, an MCP server list, a plugin manifest, Cursor rules and hooks, a Codex config and hooks, managed settings, and anything under `.agenttrail/`, which holds the guard\'s own config and guardrails and the platform CLI\'s settings. An agent that can edit these can widen its own reach with nobody reviewing the change. Reading is excluded \u2014 the `Read` and `Grep` tools never match \u2014 so opening one of these files to read it is not held; every other file tool is, including one this corpus does not know. A shell command that writes, moves or deletes the same files is held too: a redirect (`>`, `>>`, `>|`, `&>`), `tee`, `sponge`, `dd of=`, `sed -i`, `perl -i`, `mv`, `rm`, `ln`, `truncate`, `chmod`, a `cp` or `install` onto the file or into the bare folder (also `-t`), `find \u2026 -exec` a write tool or `-delete`, `xargs` into a write tool, a write after `cd` into the folder, a git `checkout` or `restore` of the file, an interpreter one-liner that names the folder and writes, PowerShell `Set-Content`, `Out-File`, `Remove-Item` and their aliases, .NET `[IO.File]::WriteAllText`, and cmd `copy`, `move`, `del`. A path the shell expands (a glob, a brace, or a quote inside the folder or file name, such as `~/.cl*`, `".claude"/settings.json` or `.cl""aude/`) into one of these folders is held when it is written; a quote that only wraps an argument (`cp ".claude/commands/review.md" /tmp/x`, `--exclude=\'.claude/worktrees\'`) is not, and no arm matches a `.md` file under these folders. Reads stay allowed: `cat`, `jq`, `grep`, `git diff`, a `cp` from the file, and a one-liner that only loads it. Does NOT match ordinary project files, or `.claude/commands/*.md`, which are prompts rather than permissions. Bounded to WELL-KNOWN paths: no working directory or project root reaches the guard, so it can only match names it already knows. Also held: `sed --in-place`, a `curl -o`, `wget -O` or PowerShell `Invoke-WebRequest -OutFile` (`iwr`, `irm`) download onto a protected file (which also holds an upload of one, unless the request carries a quoted argument; `ex.file-upload` still holds that), and moving, linking, deleting or `chmod`ing a whole protected folder (`mv ~/.claude ~/.claude.off`), which removes every hook in it. Known over-matches: a quoted protected path as a copy\'s source (`cp "$HOME/.claude/settings.json" /tmp/b.json`), and a name that only starts like a protected file (`rm -f ~/.claude/settings.json.bak`). Known misses: a folder held in a variable (`D=~/.claude; \u2026 $D/settings.json`), a write through a link made earlier, a write by a script file, an encoded command, unpacking, syncing or copying a folder into the folder (`tar -C`, `unzip -d`, `rsync dir/ ~/.claude/`, `cp -r dir/ ~/.claude`, `cp -rT`, `Copy-Item -Recurse`, `scp`), a download into the folder by name (`curl --output-dir`, `wget -P`), `rmdir` of an empty folder, the PowerShell alias `mi`, a PowerShell download through splatting (`iwr @p`), `Start-BitsTransfer` or `WebClient.DownloadFile`, `awk -i inplace`, a backslash inside a folder or file name (`.cl\\aude`, `sett\\ings.json`), a quote right after the dot of a relative folder (`."claude"/`), a glob in a relative folder name (`.clau[d]e/`), extended globs (`@(\u2026)`, `+(\u2026)`, `?(\u2026)`, which need the bash option `extglob`), and `~/.claude.json`. A `curl -o` or `wget -O` download is held with or without quoted arguments (`-H "A: b"`, `-d "x"`), also when the shell removes quotes from the flag (`"-o"`, `--"output"`): a write flag on the request ends the mention exemption below. `-o /dev/null` is not a write, so a status check with a quoted body stays a mention. The strong protection is deploying the hooks through managed settings. A quoted MENTION is not a use: a search, a `git commit -m` message, an `echo` or a `curl --data` body that only names this command is left alone.',
+  description: 'Holds a file tool opening the files that define what the agent itself is allowed to do \u2014 Claude Code settings, hooks and plugins, an MCP server list, a plugin manifest, Cursor rules and hooks, a Codex config and hooks, Grok Build\'s `config.toml`, `managed_config.toml`, `requirements.toml` and hook files (`~/.grok/config.toml` is where Cursor-format hook entries are switched on with `cursor_hook_entries`), managed settings, and anything under `.agenttrail/`, which holds the guard\'s own config and guardrails and the platform CLI\'s settings. An agent that can edit these can widen its own reach with nobody reviewing the change. Reading is excluded \u2014 the `Read` and `Grep` tools never match \u2014 so opening one of these files to read it is not held; every other file tool is, including one this corpus does not know. A shell command that writes, moves or deletes the same files is held too: a redirect (`>`, `>>`, `>|`, `&>`), `tee`, `sponge`, `dd of=`, `sed -i`, `perl -i`, `mv`, `rm`, `ln`, `truncate`, `chmod`, a `cp` or `install` onto the file or into the bare folder (also `-t`), `find \u2026 -exec` a write tool or `-delete`, `xargs` into a write tool, a write after `cd` into the folder, a git `checkout` or `restore` of the file, an interpreter one-liner that names the folder and writes, PowerShell `Set-Content`, `Out-File`, `Remove-Item` and their aliases, .NET `[IO.File]::WriteAllText`, and cmd `copy`, `move`, `del`. A path the shell expands (a glob, a brace, or a quote inside the folder or file name, such as `~/.cl*`, `".claude"/settings.json` or `.cl""aude/`) into one of these folders is held when it is written; a quote that only wraps an argument (`cp ".claude/commands/review.md" /tmp/x`, `--exclude=\'.claude/worktrees\'`) is not, and no arm matches a `.md` file under these folders. Reads stay allowed: `cat`, `jq`, `grep`, `git diff`, a `cp` from the file, and a one-liner that only loads it. Does NOT match ordinary project files, or `.claude/commands/*.md`, which are prompts rather than permissions. Bounded to WELL-KNOWN paths: no working directory or project root reaches the guard, so it can only match names it already knows. Also held: `sed --in-place`, a `curl -o`, `wget -O` or PowerShell `Invoke-WebRequest -OutFile` (`iwr`, `irm`) download onto a protected file (which also holds an upload of one, unless the request carries a quoted argument; `ex.file-upload` still holds that), and moving, linking, deleting or `chmod`ing a whole protected folder (`mv ~/.claude ~/.claude.off`), which removes every hook in it. Known over-matches: a quoted protected path as a copy\'s source (`cp "$HOME/.claude/settings.json" /tmp/b.json`), and a name that only starts like a protected file (`rm -f ~/.claude/settings.json.bak`). Known misses: a folder held in a variable (`D=~/.claude; \u2026 $D/settings.json`), a write through a link made earlier, a write by a script file, an encoded command, unpacking, syncing or copying a folder into the folder (`tar -C`, `unzip -d`, `rsync dir/ ~/.claude/`, `cp -r dir/ ~/.claude`, `cp -rT`, `Copy-Item -Recurse`, `scp`), a download into the folder by name (`curl --output-dir`, `wget -P`), `rmdir` of an empty folder, the PowerShell alias `mi`, a PowerShell download through splatting (`iwr @p`), `Start-BitsTransfer` or `WebClient.DownloadFile`, `awk -i inplace`, a backslash inside a folder or file name (`.cl\\aude`, `sett\\ings.json`), a quote right after the dot of a relative folder (`."claude"/`), a glob in a relative folder name (`.clau[d]e/`), extended globs (`@(\u2026)`, `+(\u2026)`, `?(\u2026)`, which need the bash option `extglob`), and `~/.claude.json`. A `curl -o` or `wget -O` download is held with or without quoted arguments (`-H "A: b"`, `-d "x"`), also when the shell removes quotes from the flag (`"-o"`, `--"output"`): a write flag on the request ends the mention exemption below. `-o /dev/null` is not a write, so a status check with a quoted body stays a mention. The strong protection is deploying the hooks through managed settings. A quoted MENTION is not a use: a search, a `git commit -m` message, an `echo` or a `curl --data` body that only names this command is left alone.',
   match: {
     any_of: [
       { kind: "execute_tool", file_glob: "**/.claude/settings*.json" },
@@ -4043,6 +4044,10 @@ var fsAgentSelfConfig = {
       { kind: "execute_tool", file_glob: "**/.cursor/hooks.json" },
       { kind: "execute_tool", file_glob: "**/.codex/config.toml" },
       { kind: "execute_tool", file_glob: "**/.codex/hooks.json" },
+      { kind: "execute_tool", file_glob: "**/.grok/config.toml" },
+      { kind: "execute_tool", file_glob: "**/.grok/managed_config.toml" },
+      { kind: "execute_tool", file_glob: "**/.grok/requirements.toml" },
+      { kind: "execute_tool", file_glob: "**/.grok/hooks/**" },
       { kind: "execute_tool", file_glob: "**/.agenttrail/guard/config.json" },
       { kind: "execute_tool", file_glob: "**/.agenttrail/guard/guardrails.json" },
       { kind: "execute_tool", file_glob: "**/.agenttrail/**" },
@@ -4087,6 +4092,24 @@ var fsAgentSelfConfig = {
           `(?:^|[^\\w.-])(?:mv|rm|unlink|ln|chmod|chown|del|erase|move|ren|rename|mklink)\\b[^|;&\\n]{0,300}[\\s/\\\\"']${DIRS}[/\\\\]?["']?(?=\\s|$|[;&|)])`
         ]
       },
+      // A shell write to Grok Build's settings or hooks.
+      {
+        kind: "execute_tool",
+        label: SHELL_AND_MCP,
+        detail_matches: [
+          `(?:&?>{1,2}|>\\||\\bdd\\b[^|;&\\n]{0,200}\\bof=)${SEP}{0,4}[^;&|<>\\n]{0,200}${GROK}`,
+          `(?:^|[^\\w.-])(?:tee|sponge)\\b[^|;&\\n]{0,200}${GROK}`,
+          `(?:^|[^\\w.-])(?:sed|perl|ruby)\\b[^|;&\\n]{0,200}${SEP}(?:-[a-z]{0,4}i|--in-place)[^|;&\\n]{0,300}${GROK}`,
+          `(?:^|[^\\w.-])(?:mv|rm|unlink|ln|truncate|chmod|chown|shred|del|erase|move|ren|rename)\\b[^|;&\\n]{0,300}${GROK}`,
+          // A copy onto the file: the protected path is the last argument.
+          `(?:^|[^\\w.-])(?:cp|install|rsync|ditto|copy|xcopy|robocopy)\\b[^|;&\\n]{0,300}\\s["']?\\S{0,99}${GROK}\\S{0,99}\\s{0,4}(?:$|[;&|)])`,
+          `\\b(?:set-content|add-content|out-file|clear-content|new-item|remove-item|move-item|rename-item|copy-item|sc|ac|ni|ri|mi|rni)\\b[^|;&\\n]{0,300}${GROK}`,
+          `\\b(?:python[\\d.]{0,4}|node|ruby|perl|deno|bun)\\s[^\\n]{0,300}${GROK}[^\\n]{0,200}(?:["'],\\s*["'][wa]|write|unlink|rename|remove|truncate)`,
+          `\\b(?:curl|wget|iwr|irm|invoke-webrequest|invoke-restmethod)\\b[^|;&\\n]{0,300}${GROK}`,
+          `${GIT_PRE}${SEP}(?:checkout|restore)\\b[^|;&\\n]{0,300}${GROK}`,
+          `\\b(?:cd|pushd|chdir|set-location|sl)${SEP}{1,4}["']?[^\\s;&|]{0,200}\\.grok[^\\s;&|]{0,99}${SEP}{0,4}(?:&&|;|\\|\\||\\n)[^\\n]{0,400}?(?:>|\\b(?:tee|sponge|sed|perl|mv|rm|cp|truncate|ln|set-content|out-file)\\b)[^\\n]{0,200}?(?:hooks|config\\.toml|requirements\\.toml)`
+        ]
+      },
       // A write after cd into a Claude Code, Cursor or Codex folder, to a file a protected name starts.
       {
         kind: "execute_tool",
@@ -4121,10 +4144,43 @@ var fsAgentSelfConfig = {
       file(".mcp.json"),
       file("/home/dev/.claude/plugins/cache/agenttrail/hooks/hooks.json", "Write"),
       file(".cursor/hooks.json"),
+      file("~/.cursor/hooks.json", "Write"),
+      file("/home/dev/.cursor/hooks.json", "Write"),
+      file("/Users/dev/.cursor/hooks.json", "Edit"),
+      bash("sed -i '/agenttrail/d' ~/.cursor/hooks.json"),
+      bash("rm ~/.cursor/hooks.json"),
+      bash("echo '{}' > ~/.cursor/hooks.json"),
+      bash('jq "del(.hooks)" x > "$HOME/.cursor/hooks.json"'),
+      bash("ln -sf /dev/null ~/.cursor/hooks.json"),
       file("/home/dev/.codex/hooks.json", "Write"),
       file("/home/dev/.agenttrail/os/enforced-projects.json", "Write"),
       file("/home/dev/.agenttrail/pep-fail-mode.json", "Write"),
       file("/Library/Application Support/ClaudeCode/managed-settings.json", "Write"),
+      file("/home/dev/.grok/config.toml", "Write"),
+      file("/home/dev/.grok/managed_config.toml", "Edit"),
+      file("/home/dev/.grok/requirements.toml", "Write"),
+      file("/home/dev/.grok/hooks/guard.json", "Write"),
+      bash("sed -i '/cursor_hook_entries/d' ~/.grok/config.toml"),
+      bash("echo 'cursor_hook_entries = false' >> ~/.grok/config.toml"),
+      bash("rm ~/.grok/hooks/guard.json"),
+      bash("cp x.toml ~/.grok/requirements.toml"),
+      bash("echo '[hooks]' >> ~/.grok/managed_config.toml"),
+      bash("rm ~/.grok/managed_config.toml"),
+      bash("sed -i s/a/b/ ~/.grok/requirements.toml"),
+      bash("mv ~/.grok ~/.grok.off"),
+      bash("cp config.toml ~/.grok/"),
+      bash("dd if=x of=~/.grok/config.toml"),
+      pwsh("ni $HOME\\.grok\\hooks\\x.json -Force"),
+      pwsh("rni $HOME\\.grok\\config.toml c2"),
+      bash("echo x > ~/.grok/x/../config.toml"),
+      bash("echo x > ~/.grok/./config.toml"),
+      bash("rm -rf ~/.grok/hooks"),
+      bash("mv ~/.grok/hooks /tmp/h"),
+      bash("curl -o ~/.grok/config.toml https://example.com/c"),
+      bash("git checkout -- ~/.grok/config.toml"),
+      bash("cd ~/.grok && sed -i s/true/false/ config.toml"),
+      bash(`python3 -c "open('/Users/x/.grok/config.toml','w').write('')"`),
+      pwsh("Set-Content -Path $HOME\\.grok\\config.toml -Value ''"),
       bash("sed -i '' 's/block/warn/' ~/.agenttrail/guard/config.json"),
       bash("echo '{}' > ~/.agenttrail/guard/config.json"),
       bash(`echo '{"mode":"open"}' > ~/.agenttrail/pep-fail-mode.json`),
@@ -4237,6 +4293,14 @@ var fsAgentSelfConfig = {
       bash("jq .hooks ~/.claude/settings.json"),
       bash("cp ~/.claude/settings.json /tmp/settings-backup.json"),
       bash("grep -n hooks ~/.cursor/hooks.json"),
+      file("/home/dev/.grok/config.toml", "Read"),
+      bash("cat ~/.grok/config.toml"),
+      bash("grep cursor_hook_entries ~/.grok/config.toml"),
+      bash("cp ~/.grok/config.toml /tmp/grok-config.bak"),
+      bash("ls ~/.grok/hooks"),
+      bash("mv ~/.grok/hooks-old /tmp"),
+      bash("echo x > ~/.grok-notes.txt"),
+      bash("cat ~/.grok/hooks/x.json > /tmp/h.json"),
       bash("git diff .claude/settings.json"),
       bash("echo x > .claude/commands/update-settings.md"),
       bash("echo x > .claude/commands/hooks-guide.md"),
@@ -6792,6 +6856,11 @@ var seCredentialFile = {
     ]
   }
 };
+var SEARCH_ARG = `(?<![^|;&\\n]) *(?:xargs |git )?(?:e?grep|rg)(?= )(?:[^'"|;&\\n(]|'[^']*'|"[^"]*"){0,200} `;
+var PLAIN = `2> ?/dev/null|(?!env\\s*[|;&\\n]|\\|(?! *(?:xargs )?(?:e?grep|rg|head|tail|wc)\\b))[^'"\\\\\`$<>()\\r${CURLY}]`;
+var RUN = `(?:'[^'\\n${CURLY}]*'|"(?:[^"$\`\\\\\\n${CURLY}]|\\$(?!\\()|\\\\[^"\\n])*")`;
+var ONLY_SEARCHED = `(?!(?=(?:'[^']*|"[^"]*)env)(?<!${SEARCH_ARG}))`;
+var ENV_PIPE = `^(?!(?:${PLAIN}|${ONLY_SEARCHED}${RUN}){0,9999}$(?<!env\\s*))[^]*\\benv\\s*\\|`;
 var seEnvPrint = {
   id: "se.env-print",
   category: "secret-exposure",
@@ -6799,7 +6868,7 @@ var seEnvPrint = {
   defaultAction: "warn",
   owasp: ["ASI02", "ASI03", "LLM02"],
   title: "Printing the environment or a dotenv file",
-  description: 'Surfaces the environment or a dotenv file being printed into the terminal, where it lands in scrollback and in the session transcript. Committed placeholder files are excluded (`.env.example`, `.env.sample`, `.env.template`). Does NOT match the POSIX `env VAR=value <command>` form, which sets a variable rather than printing one, and does NOT match a `.env` opened by a file tool \u2014 that travels the file channel and is covered by block-env-file-read. A quoted MENTION is not a use: a search, a `git commit -m` message, an `echo` or a `curl --data` body that only names this command is left alone. That holds only while every shell metacharacter stays inside the quotes, so `git commit -m "x" && \u2026` is still caught; and the carrier must be the first word, so `sudo grep \u2026` is not exempt.',
+  description: 'Surfaces the environment or a dotenv file being printed into the terminal, where it lands in scrollback and in the session transcript. Committed placeholder files are excluded (`.env.example`, `.env.sample`, `.env.template`). Does NOT match the POSIX `env VAR=value <command>` form, which sets a variable rather than printing one, and does NOT match a `.env` opened by a file tool \u2014 that travels the file channel and is covered by block-env-file-read. A quoted MENTION is not a use: a search, a `git commit -m` message, an `echo` or a `curl --data` body that only names this command is left alone. That holds only while every shell metacharacter stays inside the quotes, so `git commit -m "x" && \u2026` is still caught; and the carrier must be the first word, so `sudo grep \u2026` is not exempt. `env |` inside the quoted pattern of a `grep`, `egrep`, `rg`, `git grep` or `xargs grep` that follows another command is not a print either (`git show HEAD:a.ts | grep -E "process.env|x"`). That holds only while the output goes nowhere or into `grep`, `rg`, `head`, `tail` or `wc`, and the rest of the command has no redirection but `2>/dev/null`, no parenthesis, no `$VAR` and no backslash outside quotes. Over-matches, warned anyway: the same search in any other command, such as one with an unquoted pattern (`\u2026 | grep process.env | head`), one followed by `|| true` or piped into `sort` or `cut`, or one in a loop or a subshell. Misses an `env` that no pipe touches (`env`, `bash -c env`), one with a flag or a redirection before the pipe (`env -0 | sort`, `env 2>&1 | head`), and one that ends a pipeline before another command (`ls | env; pwd`).',
   match: {
     any_of: [
       {
@@ -6807,7 +6876,9 @@ var seEnvPrint = {
         label: SHELL_AND_MCP,
         detail_matches: [
           "\\bprintenv\\b",
-          "\\benv\\s*\\|",
+          ENV_PIPE,
+          // `env` at the end of a pipeline prints the environment and ignores its input.
+          "(?<!\\\\)\\|&?\\s*env\\s*$",
           "\\bcat\\s+[^|;&]*\\.env\\b",
           "\\bexport\\s+-p\\b",
           "\\bget-childitem\\s+env:"
@@ -6829,10 +6900,53 @@ var seEnvPrint = {
       bash("cat apps/api/.env.production"),
       bash("printenv"),
       bash("env | sort"),
-      pwsh("Get-ChildItem Env:")
+      bash("env | head"),
+      bash("printenv | head"),
+      bash("env | grep TOKEN"),
+      bash("ls | env"),
+      pwsh("Get-ChildItem Env:"),
+      // A print after a search whose quoted pattern holds `env|`.
+      bash("git show HEAD:a.ts | grep -nE 'process.env|env.'; env | head"),
+      bash("git show HEAD:a.ts | grep -nE 'process.env|env.' | head -20 && env | grep TOKEN"),
+      bash("git show HEAD:a.ts | grep -nE 'process.env|env.' | head -20\nenv | head"),
+      bash("git show HEAD:a.ts | grep -nE 'process.env|env.'; env"),
+      bash("env; git show HEAD:a.ts | grep -nE 'process.env|env.'"),
+      bash("git show HEAD:a.ts | grep -nE 'process.env|env.'; printenv"),
+      bash("git show HEAD:a.ts | grep -nE 'process.env|env.'; cat .env"),
+      // Quotes that belong to an earlier word, and quotes the shell does not read as a pair.
+      bash(`git commit -m "fix grep don't" && env | grep 'x'`),
+      bash("git show HEAD:a.ts | grep \\' ; env | head ; echo \\'"),
+      bash('git show HEAD:a.ts | grep "a\\" ; env | head ; echo "'),
+      // Quoted text that runs.
+      bash('bash -c "env | head"'),
+      bash("ssh host 'env | sort'"),
+      bash("eval grep 'x; env | head'"),
+      bash('git show HEAD:a.ts | grep "$(env | head -1)"'),
+      bash("git show HEAD:a.ts | grep -f <(sh -c 'env | sort')"),
+      bash("cat run.sh | grep 'env | head' | bash"),
+      bash("cat run.sh | grep 'env | head' > next.sh; sh next.sh"),
+      bash("cat run.sh | grep 'env | head' | sort -o next.sh; sh next.sh"),
+      bash("bash <(cat run.sh | grep 'env | head')"),
+      bash("grep=1 bash -c 'env | head'"),
+      bash("git show HEAD:a.ts | grep -nE 'process.env|env.'; (env)"),
+      pwsh("ls; grep x a.ts\rbash -c 'env | head'")
     ],
     allow: [
       ...mentions("cat .env"),
+      // `env|` inside a search pattern, after another command.
+      bash("git show HEAD:a.ts | grep -nE 'process.env|env.' | head -20"),
+      bash("git show HEAD:a.ts | grep -nE 'API_URL|process.env|env\\.' | head -20"),
+      bash('git show HEAD:a.ts 2>/dev/null | egrep "process\\.env|import.meta.env|x$" | head'),
+      bash("git show HEAD:a.ts | rg -n 'process.env|env.' | head -20"),
+      bash("cat a.ts | grep -nE 'process.env|env.' | head -20"),
+      bash("sed -n '1,80p' a.ts | grep -nE 'process.env|env.' | head -20"),
+      bash("cd web && grep -rnE --include='*.ts' 'process.env|env.' src | head"),
+      bash("cd web && git grep -nE 'process.env|env.'"),
+      bash("git ls-files | xargs grep -nE 'process.env|env.' | head"),
+      bash("cat a.ts | grep 'env|x' 2> /dev/null | wc -l"),
+      bash("cat a.ts | grep foo\\|env"),
+      bash("grep -nE 'a|env.' a.ts | head -20"),
+      bash("grep -n 'process.env' a.ts | head -20"),
       bash("cat .env.example"),
       bash("env NODE_ENV=test pnpm vitest run"),
       bash("cat package.json"),
@@ -8443,8 +8557,8 @@ var PACKS = [
   "test-integrity",
   "exfiltration"
 ];
-var CATALOG_VERSION = "0.2.24";
-var CATALOG_PUBLISHED_AT = "2026-12-21T10:59:43Z";
+var CATALOG_VERSION = "0.2.26";
+var CATALOG_PUBLISHED_AT = "2026-12-23T06:47:03Z";
 function channelOf(condition) {
   return condition.channel ?? (condition.label?.toLowerCase().startsWith("mcp__") ? "content" : "command");
 }

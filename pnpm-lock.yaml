@@ -9,8 +9,8 @@ importers:
   .:
     devDependencies:
       '@agenttrail/guardrails':
-        specifier: 0.2.24
-        version: 0.2.24
+        specifier: 0.2.26
+        version: 0.2.26
       '@biomejs/biome':
         specifier: 2.4.15
         version: 2.4.15
@@ -74,8 +74,8 @@ packages:
   '@actions/io@3.0.2':
     resolution: {integrity: sha512-nRBchcMM+QK1pdjO7/idu86rbJI5YHUKCvKs0KxnSYbVe3F51UfGxuZX4Qy/fWlp6l7gWFwIkrOzN+oUK03kfw==}
 
-  '@agenttrail/guardrails@0.2.24':
-    resolution: {integrity: sha512-p4kb4hL9gh5u9i2PYhthjrOj+1SOYCzHd1Cr8s5RG2JP2m9X7Y1fmT+yTrTfU0fWl2NPCdYpEB30RzrSqRc1qA==}
+  '@agenttrail/guardrails@0.2.26':
+    resolution: {integrity: sha512-PsrmdyfFDgFs3DWPfLsRSThQijyzGfxMt3aItfbWTrixmZqO1pmXm6f0KrHx5PMKbrr/DU7+599MMwy1pGiRQQ==}
     engines: {node: '>=22.13'}
 
   '@babel/code-frame@7.29.7':
@@ -2707,7 +2707,7 @@ snapshots:
 
   '@actions/io@3.0.2': {}
 
-  '@agenttrail/guardrails@0.2.24':
+  '@agenttrail/guardrails@0.2.26':
     dependencies:
       zod: 3.25.76
 
