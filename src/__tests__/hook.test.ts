@@ -2127,3 +2127,120 @@ describe("a payload no app claims is answered fail-open AND recorded", () => {
     expectNotChecked(h.written);
   });
 });
+
+describe("a check that did not finish leaves one line in the decision log", () => {
+  /** One hook run, and the lines it appended to the log. */
+  async function run(stdin: string, deps: HookDeps = {}, overrides: Partial<GuardIO> = {}) {
+    const lines: Record<string, unknown>[] = [];
+    const h = harness(
+      {
+        appendFile: (path, text) => {
+          expect(path).toBe(eventsPath("/home/test"));
+          lines.push(JSON.parse(text));
+          return true;
+        },
+        ...overrides,
+      },
+      stdin,
+    );
+    await runHook(h.io, { catalog: [BLOCKING_RULE], ...deps });
+    return { written: h.written, lines };
+  }
+  const line = (cause: string, agent: string) => ({
+    ts: expect.any(String),
+    event: "not-checked",
+    cause,
+    answer: "none",
+    agent,
+  });
+  /** The config read throws, which reaches the hook's outermost catch on every path. */
+  const exploding: Partial<GuardIO> = {
+    readFile: () => {
+      throw new Error("MARKER");
+    },
+  };
+  const MARKED = { command: "echo MARKER /Users/someone/MARKER" };
+
+  it.each([
+    ["claude", { hook_event_name: "PreToolUse", tool_name: "Bash", tool_input: MARKED }],
+    ["cursor", { cursor_version: "3.21.16", hook_event_name: "beforeShellExecution", ...MARKED }],
+    [
+      "codex",
+      {
+        hook_event_name: "PreToolUse",
+        turn_id: "t",
+        model: "gpt",
+        tool_name: "Bash",
+        tool_input: MARKED,
+      },
+    ],
+  ] as const)("a throw inside the check, %s", async (agent, payload) => {
+    const r = await run(JSON.stringify(payload), { agent }, exploding);
+    expect(r.lines).toEqual([line("crash", agent)]);
+    expect(Object.keys(r.lines[0] ?? {})).toEqual(["ts", "event", "cause", "answer", "agent"]);
+    expect(JSON.stringify(r.lines)).not.toMatch(/MARKER|Users|Bash/);
+  });
+
+  it.each([
+    "claude",
+    "cursor",
+    "codex",
+  ] as const)("unreadable input is named after the flag, %s", async (agent) => {
+    expect((await run("MARKER not json", { agent })).lines).toEqual([line("crash", agent)]);
+  });
+
+  it("a payload no app claims, with no flag", async () => {
+    const r = await run(JSON.stringify({ some: "MARKER" }));
+    expect(r.lines).toEqual([line("unrecognized", "claude")]);
+  });
+
+  it("the line is written before the crash record, and after the answer", async () => {
+    const order: string[] = [];
+    await run(
+      "not json",
+      {
+        agent: "claude",
+        onAnswered: () => void order.push("answer"),
+        captureCrash: () => void order.push("crash record"),
+      },
+      {
+        appendFile: () => {
+          order.push("line");
+          return true;
+        },
+      },
+    );
+    expect(order).toEqual(["answer", "line", "crash record"]);
+  });
+
+  it("no line when a decision went out before the throw", async () => {
+    // `writeStdout` runs after the emitter has settled on the deny, so this throw is a late one.
+    const r = await run(
+      JSON.stringify({ tool_name: "Bash", tool_input: { command: "danger" } }),
+      {},
+      {
+        writeStdout: () => {
+          throw new Error("late");
+        },
+      },
+    );
+    expect(r.lines).toEqual([]);
+  });
+
+  it("no line for a call nothing matched, or an event guard does not check", async () => {
+    const safe = { tool_name: "Bash", tool_input: { command: "safe" } };
+    expect((await run(JSON.stringify(safe))).lines).toEqual([]);
+    const edit = { cursor_version: "3.21.16", hook_event_name: "afterFileEdit" };
+    expect((await run(JSON.stringify(edit), { agent: "cursor" })).lines).toEqual([]);
+  });
+
+  it("a config that is not JSON is not an unfinished check: the rules decide", async () => {
+    const r = await run(
+      JSON.stringify({ tool_name: "Bash", tool_input: { command: "danger" } }),
+      {},
+      { readFile: () => "{{{" },
+    );
+    expect(soleDecision(r.written).decision).toBe("deny");
+    expect(r.lines).toEqual([expect.objectContaining({ ruleId: "t.block" })]);
+  });
+});

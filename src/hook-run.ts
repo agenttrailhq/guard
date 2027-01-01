@@ -10,7 +10,7 @@ import { homedir } from "node:os";
 import { Worker } from "node:worker_threads";
 import type { AgentSource } from "./core/types.js";
 import { HOOK_WORKER_MAX_HEAP_MB, superviseHook } from "./hook-deadline.js";
-import { createRealIO, writeStdoutFlushed } from "./io.js";
+import { appendLineAsync, createRealIO, writeStdoutFlushed } from "./io.js";
 
 export function runHookWithDeadline(agent: AgentSource | undefined, workerUrl: URL): Promise<void> {
   return superviseHook({
@@ -19,6 +19,7 @@ export function runHookWithDeadline(agent: AgentSource | undefined, workerUrl: U
     home: homedir(),
     readStdin: () => createRealIO().readStdin(),
     write: writeStdoutFlushed,
+    append: appendLineAsync,
     startWorker: (workerInput) =>
       new Worker(workerUrl, {
         workerData: workerInput,

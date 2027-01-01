@@ -44,10 +44,11 @@
  * own permission prompt (see `core/emit.ts`). A call the guard could not evaluate
  * gets a message saying so, and goes through Claude Code's normal permission flow.
  * Once the payload is known to be Cursor's, it gets `{}` instead, under either flag.
- * Cursor shows `{}` nowhere, so the crash record is its only trace. A Codex payload gets
- * the same message Claude Code gets, as `systemMessage`, which Codex shows in its terminal
- * UI and decides nothing by. Input that is not a JSON object cannot be told apart, so the
- * flag picks: `{}` under `--agent cursor`, the message otherwise.
+ * Cursor shows `{}` nowhere, so the `not-checked` log line and the crash record are its
+ * only trace. A Codex payload gets the same message Claude Code gets, as `systemMessage`,
+ * which Codex shows in its terminal UI and decides nothing by. Input that is not a JSON
+ * object cannot be told apart, so the flag picks: `{}` under `--agent cursor`, the message
+ * otherwise.
  *
  * ── Running out of time is NOT failing open ───────────────────────────────
  * Every agent lets a call through when its hook overruns the entry's `timeout` (10 s in
@@ -92,6 +93,7 @@ import {
   createEventRecorder,
   type EventRecorder,
   recordGitBranchUnreadable,
+  recordNotChecked,
   recordSteppedAside,
 } from "../core/events.js";
 import { type GitBranchUnreadable, implicitPushBranch } from "../core/git-branch.js";
@@ -290,6 +292,7 @@ export async function runHook(io: GuardIO, deps: HookDeps = {}): Promise<void> {
       // — leave a trace, because otherwise the moment is answered and then gone and
       // nobody can find out their hook is mis-wired. Nothing is read to do this.
       claudeEmitter.emit("allow", NOT_CHECKED_MESSAGE);
+      recordNotChecked(io, { cause: "unrecognized", answer: "none", agent: sentBy });
       try {
         deps.captureCrash?.(new UnattributedPayload());
       } catch {
@@ -322,6 +325,11 @@ export async function runHook(io: GuardIO, deps: HookDeps = {}): Promise<void> {
     // Unreadable stdin, malformed JSON, or any unforeseen throw. No decision: `{}` on
     // Cursor's protocol, otherwise a message that names no content — which Codex accepts
     // on every event and decides nothing by.
+    //
+    // A throw after a decision went out changes nothing: each emitter writes once. Asked
+    // before emitting, so that only the answer sent from here is logged as "not checked".
+    const alreadyAnswered =
+      claudeEmitter.hasEmitted() || cursorEmitter.hasEmitted() || codexEmitter.hasEmitted();
     if (protocol === "cursor") {
       cursorEmitter.emit(NO_OPINION);
     } else if (protocol === "codex") {
@@ -329,6 +337,7 @@ export async function runHook(io: GuardIO, deps: HookDeps = {}): Promise<void> {
     } else {
       claudeEmitter.emit("allow", NOT_CHECKED_MESSAGE);
     }
+    if (!alreadyAnswered) recordNotChecked(io, { cause: "crash", answer: "none", agent: sentBy });
 
     // Record it locally, AFTER the decision is already out. Best-effort and
     // strictly last: a throw from here cannot reach the emitter, cannot change the

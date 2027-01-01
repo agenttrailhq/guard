@@ -1,3 +1,4 @@
+// cspell:words mkfifo
 /**
  * `createRealIO` — the one module allowed to touch the process.
  *
@@ -9,6 +10,7 @@
  * real bundle in a child process — the only way to exercise it for real.
  */
 
+import { execFileSync } from "node:child_process";
 import {
   existsSync,
   mkdtempSync,
@@ -20,7 +22,7 @@ import {
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
-import { createRealIO } from "../io.js";
+import { appendLineAsync, createRealIO } from "../io.js";
 
 describe("readFile", () => {
   it("reads a real file", () => {
@@ -183,5 +185,41 @@ describe("the write primitives — the crash spool's, reused by the decision log
     expect(io.deleteFile(f)).toBe(true);
     expect(existsSync(f)).toBe(false);
     expect(io.deleteFile(f)).toBe(false); // already gone is not an exception
+  });
+});
+
+describe("appendLineAsync — the log line the hook's main thread writes", () => {
+  const MAX = 1_000;
+
+  it("creates the folder at 0700 and the file at 0600, then appends", async () => {
+    const dir = join(mkdtempSync(join(tmpdir(), "guard-io-")), "a", "guard");
+    const file = join(dir, "events.jsonl");
+    await appendLineAsync(file, "one\n", MAX);
+    await appendLineAsync(file, "two\n", MAX);
+    expect(readFileSync(file, "utf8")).toBe("one\ntwo\n");
+    if (process.platform !== "win32") {
+      expect(statSync(dir).mode & 0o777).toBe(0o700);
+      expect(statSync(file).mode & 0o777).toBe(0o600);
+    }
+  });
+
+  it("leaves a file that the line would take past the limit alone", async () => {
+    const file = join(mkdtempSync(join(tmpdir(), "guard-io-")), "events.jsonl");
+    writeFileSync(file, "x".repeat(MAX - 3));
+    await appendLineAsync(file, "1234", MAX);
+    expect(statSync(file).size).toBe(MAX - 3);
+    await appendLineAsync(file, "123", MAX);
+    expect(statSync(file).size).toBe(MAX);
+  });
+
+  it.skipIf(process.platform === "win32")("does not wait on a FIFO", async () => {
+    const file = join(mkdtempSync(join(tmpdir(), "guard-io-")), "events.jsonl");
+    execFileSync("mkfifo", [file]);
+    await expect(appendLineAsync(file, "x\n", MAX)).resolves.toBeUndefined();
+  });
+
+  it("a folder where the file should be is not an error", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "guard-io-"));
+    await expect(appendLineAsync(dir, "x\n", MAX)).resolves.toBeUndefined();
   });
 });

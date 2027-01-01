@@ -1793,7 +1793,9 @@ const SPOOL: Record<string, string> = {
   [`${CRASHES}/notes.json`]: crashRecord("hook", "2026-09-16T00:00:00.000Z"),
 };
 const CRASH_LINE =
-  "Crash records from guard's hook (shared by Claude Code, Cursor and Codex): 3, newest 2026-09-14T08:30:00.000Z.";
+  "Crash records from guard's hook in the last 7 days (shared by Claude Code, Cursor and Codex): 3, newest 2026-09-14T08:30:00.000Z.";
+/** Later than every record above by less than a week. */
+const STATUS_NOW = new Date("2026-09-15T12:00:00.000Z");
 
 /** `status` over every seam's fake, with each read of `SetupIO` recorded. */
 async function statusOver(
@@ -1803,6 +1805,8 @@ async function statusOver(
     spool?: Record<string, string>;
     setup?: Parameters<typeof harness>[0];
     runClaude?: (h: Harness) => ClaudeRunner;
+    now?: Date;
+    canWrite?: SetupIO["canWrite"];
   } = {},
 ) {
   const h = harness(options.setup);
@@ -1814,11 +1818,17 @@ async function statusOver(
       return h.io.readFile(path);
     },
     runClaude: options.runClaude?.(h) ?? h.io.runClaude,
+    ...(options.canWrite !== undefined ? { canWrite: options.canWrite } : {}),
   };
   const cursor = fakeCursorFiles(options.cursor);
   const codex = fakeCodexFiles(options.codex);
   const guard = fakeGuardIo({ files: options.spool });
-  const code = await runStatus(io, { cursorIo: cursor.io, codexIo: codex.io, guardIo: guard.io });
+  const code = await runStatus(io, {
+    cursorIo: cursor.io,
+    codexIo: codex.io,
+    guardIo: guard.io,
+    now: options.now ?? STATUS_NOW,
+  });
   return { code, out: h.out(), h, setupReads, cursor, codex, guard };
 }
 
@@ -2339,11 +2349,102 @@ describe("status: crash records", () => {
       cursorIo: fakeCursorFiles().io,
       codexIo: fakeCodexFiles().io,
       guardIo: guard.io,
+      now: STATUS_NOW,
     });
     expect(h.out()).toContain(CRASH_LINE);
     expect(guard.listed).toEqual([CRASHES]);
     expect(guard.read.length).toBeGreaterThan(0);
     for (const path of guard.read) expect(path.startsWith(`${CRASHES}/`), path).toBe(true);
+  });
+});
+
+describe("status: crash records leave after a week", () => {
+  it("counts only the records of the last 7 days, and says nothing once there are none", async () => {
+    const later = await statusOver({ spool: SPOOL, now: new Date("2026-09-20T00:00:00.000Z") });
+    expect(later.out).toContain("Codex): 1, newest 2026-09-14T08:30:00.000Z.");
+    const gone = await statusOver({ spool: SPOOL, now: new Date("2026-09-22T00:00:00.000Z") });
+    expect(gone.out).not.toContain("Crash records");
+  });
+});
+
+describe("status: checks that did not finish", () => {
+  const EVENTS = `${HOME}/.agenttrail/guard/events.jsonl`;
+  const LIMIT =
+    "Guard records only checks that started. A hook that could not start, or was stopped from outside, leaves no record here.";
+  const row = (agent: string, cause: string, answer: string, ts = "2026-09-14T09:00:00.000Z") =>
+    JSON.stringify({ ts, event: "not-checked", cause, answer, agent });
+  const ALL = { cursor: { files: WORKING }, codex: { files: CODEX_WORKING } };
+
+  it("each app's own counts, right under its Enforcement line", async () => {
+    const { code, out } = await statusOver({
+      ...ALL,
+      setup: {
+        plugins: [{ id: GUARD_PLUGIN_ID }],
+        files: {
+          [EVENTS]: [
+            row("claude", "crash", "none", "2026-09-07T00:00:00.000Z"),
+            row("claude", "crash", "none"),
+            row("claude", "crash", "none", "2026-09-15T09:12:44.000Z"),
+            row("claude", "unrecognized", "none"),
+            row("claude", "deadline", "ask"),
+            row("cursor", "deadline", "deny"),
+          ].join("\n"),
+        },
+      },
+    });
+    expect(code).toBe(0);
+    expect(claudeSection(out)).toMatch(
+      /^Claude Code\nEnforcement: ON .*\n {2}Checks that did not finish, last 7 days: 2 left to the app \(crash\), 1 left to the app \(unrecognized call\), 1 sent for approval \(out of time\)\. Newest: 2026-09-15T09:12:44\.000Z\n/,
+    );
+    expect(cursorSection(out)).toMatch(
+      /^Cursor\nEnforcement: ON .*\n {2}Checks that did not finish, last 7 days: 1 blocked \(out of time\)\. Newest: 2026-09-14T09:00:00\.000Z\n/,
+    );
+    expect(codexSection(out)).not.toContain("did not finish");
+    expect(out).not.toMatch(/let through/i);
+    // They are not decisions.
+    expect(out).toContain("No decisions recorded yet.");
+  });
+
+  it("is shown for an install that is broken, off or gone, where it matters most", async () => {
+    const files = {
+      [EVENTS]: ["claude", "cursor", "codex"].map((a) => row(a, "crash", "none")).join("\n"),
+    };
+    const off = await statusOver({
+      cursor: { files: workingWithout(HOOK_COPY) },
+      codex: { files: codexWorkingWithout(CODEX_COPY) },
+      setup: { plugins: [{ id: GUARD_PLUGIN_ID, enabled: false }], files },
+    });
+    const gone = await statusOver({ setup: { files } });
+    const noClaude = await statusOver({ setup: { files }, runClaude: () => missingClaude([]) });
+    for (const { out } of [off, gone, noClaude]) {
+      expect(out.split("Checks that did not finish, last 7 days: 1").length - 1).toBe(3);
+    }
+  });
+
+  it("says once what it cannot see, and only where guard is installed", async () => {
+    const all = await statusOver({ ...ALL, setup: { plugins: [{ id: GUARD_PLUGIN_ID }] } });
+    expect(all.out.split(LIMIT).length - 1).toBe(1);
+    expect((await statusOver({ cursor: { files: WORKING } })).out).toContain(LIMIT);
+    expect((await statusOver()).out).not.toContain(LIMIT);
+  });
+
+  it("says when nothing can be recorded", async () => {
+    const PROBLEM = "PROBLEM: guard cannot write to";
+    const asked: string[] = [];
+    const check = (answer: (path: string) => boolean | undefined) => (path: string) => {
+      asked.push(path);
+      return answer(path);
+    };
+    const folder = await statusOver({ canWrite: check((p) => p === EVENTS) });
+    expect(folder.out).toContain(`${PROBLEM} ${HOME}/.agenttrail/guard, so`);
+    const log = await statusOver({ canWrite: check((p) => p !== EVENTS) });
+    expect(log.out).toContain(`${PROBLEM} ${EVENTS}, so`);
+    // `undefined` is "not there yet", which the next record creates.
+    for (const fine of [true, undefined]) {
+      expect((await statusOver({ canWrite: check(() => fine) })).out).not.toContain(PROBLEM);
+    }
+    expect((await statusOver()).out).not.toContain(PROBLEM);
+    expect(new Set(asked)).toEqual(new Set([`${HOME}/.agenttrail/guard`, EVENTS]));
   });
 });
 

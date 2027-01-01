@@ -44,9 +44,12 @@
  *   it and says nothing. What `status` will NOT do is claim to know whether the hook was
  *   approved: that state is in Codex's `config.toml`, guard has no TOML parser and must not
  *   grow one, so the section says where the answer lives instead of inventing one.
+ * - **Checks that did not finish.** Each section counts its own app's `not-checked` lines in
+ *   the decision log, by what the app was told and why, right under its `Enforcement` line.
  * - **Crash records.** Each section counts the hook's records in the crash spool. A record
  *   does not say which app launched the hook, so every section shows the same count and says
  *   it is shared.
+ * - Both cover the last seven days, so a problem that is over leaves the report.
  *
  * Apart from `--clear-history`, `status` writes nothing, through any of its IO seams. It
  * reads file contents only under the home folder its `SetupIO` names. Beyond that it only
@@ -104,7 +107,13 @@ import {
 import { inspectConfig } from "../core/config-report.js";
 import { readSpool } from "../core/crash-store.js";
 import { GUARD_CURSOR_EVENTS, isGuardCursorCommand } from "../core/cursor-entry.js";
-import { mostFrequentMatch, parseDecisionLog, steppedAsideProjects } from "../core/decision-log.js";
+import {
+  mostFrequentMatch,
+  parseDecisionLog,
+  steppedAsideProjects,
+  unfinishedChecks,
+} from "../core/decision-log.js";
+import type { NotCheckedAnswer, NotCheckedCause } from "../core/events.js";
 import { osStatusLines } from "../core/os-step-aside.js";
 import {
   codexHooksPath,
@@ -113,6 +122,7 @@ import {
   cursorHooksPath,
   cursorInstallRecordPath,
   eventsPath,
+  guardDir,
   productLineStatePath,
   userRulesPath,
 } from "../core/paths.js";
@@ -122,7 +132,7 @@ import { blockFixtureCommands } from "../core/rule-fixtures.js";
 import { buildRuleViews } from "../core/rule-view.js";
 import { compileCatalog } from "../core/rules.js";
 import { oneLineForDisplay } from "../core/scan-report.js";
-import type { GuardRule } from "../core/types.js";
+import type { AgentSource, GuardRule } from "../core/types.js";
 import { loadUserRules } from "../core/user-rules.js";
 import { parseUserRulesData } from "../core/user-rules-data.js";
 import { VERSION } from "../core/version.js";
@@ -189,6 +199,29 @@ function shellQuote(value: string): string {
 
 /** How many recent decisions to show. */
 const RECENT_LIMIT = 5;
+
+/** How long a check that did not finish, or a crash record, stays in the report. */
+const PROBLEM_WINDOW_DAYS = 7;
+const PROBLEM_WINDOW_MS = PROBLEM_WINDOW_DAYS * 86_400_000;
+
+/** What the app was told when a check did not finish, in the report's words. */
+const UNFINISHED_ANSWER: Record<NotCheckedAnswer, string> = {
+  // Not "let through": the app's own permission flow went on, and may have asked or blocked.
+  none: "left to the app",
+  ask: "sent for approval",
+  deny: "blocked",
+};
+
+/** Why a check did not finish, in the report's words. */
+const UNFINISHED_CAUSE: Record<NotCheckedCause, string> = {
+  crash: "crash",
+  deadline: "out of time",
+  unrecognized: "unrecognized call",
+};
+
+/** What the counts above it cannot include. Shown wherever guard is installed. */
+const UNSEEN_NOTE =
+  "Guard records only checks that started. A hook that could not start, or was stopped from outside, leaves no record here.";
 
 /** The command that installs guard for Cursor, or puts a broken install right. */
 const CURSOR_INIT = "agenttrail-guard init --agent cursor";
@@ -526,18 +559,22 @@ function recordedCursorVersion(home: string, files: CursorFileIO): string | unde
 }
 
 /**
- * The crash-record line both sections show, or `undefined` when the hook has none.
+ * The crash-record line every section shows, or `undefined` when the hook has none in the last
+ * {@link PROBLEM_WINDOW_DAYS} days.
  *
  * `spoolIo` names the home folder, so the spool read is the one under it. Never throws.
  */
-function hookCrashLine(spoolIo: GuardIO): string | undefined {
+function hookCrashLine(spoolIo: GuardIO, now: Date): string | undefined {
   let records: ReturnType<typeof readSpool>;
   try {
     records = readSpool(spoolIo);
   } catch {
     return undefined;
   }
-  const hook = records.filter((crash) => crash.record.command === "hook");
+  const since = now.getTime() - PROBLEM_WINDOW_MS;
+  const hook = records.filter(
+    (crash) => crash.record.command === "hook" && Date.parse(crash.record.ts) >= since,
+  );
   if (hook.length === 0) return undefined;
   // ISO-8601 in UTC, so the text order is the time order.
   const newest = hook.reduce<string | undefined>((latest, crash) => {
@@ -545,9 +582,24 @@ function hookCrashLine(spoolIo: GuardIO): string | undefined {
     return typeof ts === "string" && (latest === undefined || ts > latest) ? ts : latest;
   }, undefined);
   return (
-    `  Crash records from guard's hook (shared by Claude Code, Cursor and Codex): ${hook.length}` +
+    `  Crash records from guard's hook in the last ${PROBLEM_WINDOW_DAYS} days ` +
+    `(shared by Claude Code, Cursor and Codex): ${hook.length}` +
     `${newest === undefined ? "" : `, newest ${newest}`}. See \`agenttrail-guard crash-report\`.`
   );
+}
+
+/** One app's line for the checks that did not finish, or nothing when there are none. */
+function unfinishedLines(log: string | undefined, agent: AgentSource, now: Date): string[] {
+  const found = unfinishedChecks(log, agent, now.getTime(), PROBLEM_WINDOW_MS);
+  if (found === undefined) return [];
+  const parts = found.counts.map(
+    ({ answer, cause, count }) =>
+      `${count} ${UNFINISHED_ANSWER[answer]} (${UNFINISHED_CAUSE[cause]})`,
+  );
+  return [
+    `  Checks that did not finish, last ${PROBLEM_WINDOW_DAYS} days: ${parts.join(", ")}. ` +
+      `Newest: ${new Date(found.newest).toISOString()}`,
+  ];
 }
 
 /** Run `status`. Returns an exit code; never throws, never calls `process.exit`. */
@@ -651,24 +703,34 @@ export async function runStatus(io: SetupIO, deps: StatusDeps = {}): Promise<num
         );
 
   // Records carry no app, so each section shows the same line.
-  const crashLine = hookCrashLine({ ...(deps.guardIo ?? createRealIO()), homedir: () => home });
+  const crashLine = hookCrashLine(
+    { ...(deps.guardIo ?? createRealIO()), homedir: () => home },
+    now,
+  );
+  const log = io.readFile(eventsPath(home));
+  const unfinished = (agent: AgentSource) => unfinishedLines(log, agent, now);
 
   // ── Claude Code ────────────────────────────────────────────────────────────
   if (!claudeFound) {
     out.push(
       "Claude Code: not found. Once it is installed, run `agenttrail-guard init --agent claude`.",
+      ...unfinished("claude"),
     );
   } else {
     out.push("Claude Code");
     if (installed === undefined) {
-      out.push("Enforcement: NOT INSTALLED — run `agenttrail-guard init --agent claude`.");
+      out.push(
+        "Enforcement: NOT INSTALLED — run `agenttrail-guard init --agent claude`.",
+        ...unfinished("claude"),
+      );
     } else if (!installed.enabled) {
       out.push(
         "Enforcement: OFF — the plugin is installed but disabled, so nothing is checked.",
         `  Turn it back on: claude plugin enable ${GUARD_PLUGIN_ID}`,
+        ...unfinished("claude"),
       );
     } else {
-      out.push(enforcing);
+      out.push(enforcing, ...unfinished("claude"));
       // Name the cached copy that is actually running, so which version enforces is
       // unambiguous — Claude Code runs a per-version cache, not the installed source, and
       // stale versions can sit beside it. Show the full path when it is where the
@@ -713,7 +775,7 @@ export async function runStatus(io: SetupIO, deps: StatusDeps = {}): Promise<num
         home,
         readFile: (p) => io.readFile(p),
         listDir: (p) => io.readdir?.(p) ?? [],
-        steppedAsideCount: steppedAsideProjects(io.readFile(eventsPath(home)), now.getTime()),
+        steppedAsideCount: steppedAsideProjects(log, now.getTime()),
       }),
     );
   }
@@ -755,13 +817,14 @@ export async function runStatus(io: SetupIO, deps: StatusDeps = {}): Promise<num
   const cursor = readCursorState(home, cursorIo);
   out.push("", "Cursor");
   if (cursor.kind === "not-installed") {
-    out.push(`Enforcement: NOT INSTALLED — run \`${CURSOR_INIT}\`.`);
+    out.push(`Enforcement: NOT INSTALLED — run \`${CURSOR_INIT}\`.`, ...unfinished("cursor"));
   } else {
     if (cursor.kind === "on") {
       out.push(enforcing);
     } else {
       out.push(`Enforcement: BROKEN — ${cursor.reason}.`, `  Run \`${CURSOR_INIT}\` again.`);
     }
+    out.push(...unfinished("cursor"));
     const recorded = recordedCursorVersion(home, cursorIo);
     if (recorded !== undefined && recorded !== VERSION) {
       out.push(
@@ -783,13 +846,14 @@ export async function runStatus(io: SetupIO, deps: StatusDeps = {}): Promise<num
   const codex = readCodexState(home, codexIo, codexRecord);
   out.push("", "Codex CLI");
   if (codex.kind === "not-installed") {
-    out.push(`Enforcement: NOT INSTALLED — run \`${CODEX_INIT}\`.`);
+    out.push(`Enforcement: NOT INSTALLED — run \`${CODEX_INIT}\`.`, ...unfinished("codex"));
   } else {
     if (codex.kind === "on") {
       out.push(enforcing);
     } else {
       out.push(`Enforcement: BROKEN — ${codex.reason}.`, `  ${codex.fix}`);
     }
+    out.push(...unfinished("codex"));
     const recorded = codexRecord?.guardVersion;
     if (recorded !== undefined && recorded !== VERSION) {
       out.push(
@@ -803,6 +867,15 @@ export async function runStatus(io: SetupIO, deps: StatusDeps = {}): Promise<num
     out.push(`  ${CODEX_TRUST_NOTE}`);
   }
   if (crashLine !== undefined) out.push(crashLine);
+
+  // ── What the counts cannot include. ────────────────────────────────────────
+  if (
+    installed !== undefined ||
+    cursor.kind !== "not-installed" ||
+    codex.kind !== "not-installed"
+  ) {
+    out.push("", UNSEEN_NOTE);
+  }
 
   // ── Invalid user rules — FIRST, and loud. See the docblock. ────────────────
   if (userRules.invalid.length > 0) {
@@ -848,8 +921,19 @@ export async function runStatus(io: SetupIO, deps: StatusDeps = {}): Promise<num
     out.push(`  Fix them in ${configPath(home)}`);
   }
 
+  // ── Records that cannot be kept. ──────────────────────────────────────────
+  // Every writer gives up silently on a folder it cannot write, so an empty log would read
+  // as a quiet week. A full disk is not seen here: asking would take a write.
+  const blocked = [guardDir(home), eventsPath(home)].find((p) => io.canWrite?.(p) === false);
+  if (blocked !== undefined) {
+    out.push(
+      "",
+      `PROBLEM: guard cannot write to ${blocked}, so decisions and failed checks are not being recorded.`,
+    );
+  }
+
   // ── Recent decisions + the noisy rule. ─────────────────────────────────────
-  const records = parseDecisionLog(io.readFile(eventsPath(home)));
+  const records = parseDecisionLog(log);
 
   if (records.length === 0) {
     out.push("", "No decisions recorded yet.");

@@ -5,7 +5,9 @@
  * One JSON object per decision that MATCHED a rule: `{ ts, tool, decision, ruleId,
  * command, agent }`, where `agent` is the app that sent the call (`claude`, `cursor` or
  * `codex`).
- * It is what makes `status` useful — "this rule fired 14 times this week" is a count
+ * The other lines carry an `event` and no `ruleId`: a check that did not finish
+ * (`not-checked`), a stand-down and an unreadable branch. Each has its writer below.
+ * The log is what makes `status` useful — "this rule fired 14 times this week" is a count
  * over this file, and without it nobody can tell which rule is the noisy one, so the
  * allowlist pressure valve cannot work.
  *
@@ -306,6 +308,67 @@ export function createEventRecorder(io: GuardIO, now: () => number = Date.now): 
       }
     },
   };
+}
+
+// ── `not-checked`: a check that did not finish ───────────────────────────────
+
+/**
+ * Why a check did not finish.
+ * - `crash`: it threw, its input could not be read, or its worker thread failed.
+ * - `deadline`: it was still running when the hook had to answer.
+ * - `unrecognized`: the payload matched no supported app, and no `--agent` named one.
+ */
+export const NOT_CHECKED_CAUSES = ["crash", "deadline", "unrecognized"] as const;
+export type NotCheckedCause = (typeof NOT_CHECKED_CAUSES)[number];
+
+/**
+ * What the app was told instead. `none` is no decision: the app's own permission flow goes on,
+ * and may still ask or block.
+ */
+export const NOT_CHECKED_ANSWERS = ["none", "ask", "deny"] as const;
+export type NotCheckedAnswer = (typeof NOT_CHECKED_ANSWERS)[number];
+
+/** One check that did not finish. Every field is one of guard's own words. */
+export interface NotChecked {
+  readonly cause: NotCheckedCause;
+  readonly answer: NotCheckedAnswer;
+  readonly agent: AgentSource;
+}
+
+/**
+ * The `events.jsonl` line for a check that did not finish:
+ * `{ ts, event: "not-checked", cause, answer, agent }`, with its newline.
+ *
+ * It holds no command, path, tool name or id, so there is nothing to scrub. It has no `ruleId`,
+ * so `parseDecisionLog` skips it and decision counts are unchanged.
+ */
+export function notCheckedLine({ cause, answer, agent }: NotChecked, nowMs: number): string {
+  const ts = new Date(nowMs).toISOString();
+  return `${JSON.stringify({ ts, event: "not-checked", cause, answer, agent })}\n`;
+}
+
+/**
+ * Record a check that did not finish, from the thread that ran it. Written after the answer,
+ * like every record. Never throws.
+ *
+ * At the deadline that thread may be stuck, so the hook's main thread writes the same line
+ * without blocking (`hook-run.ts`).
+ */
+export function recordNotChecked(
+  io: GuardIO,
+  event: NotChecked,
+  now: () => number = Date.now,
+): void {
+  try {
+    const home = io.homedir();
+    if (!io.mkdirp(guardDir(home))) return;
+    const nowMs = now();
+    const path = eventsPath(home);
+    if (!io.appendFile(path, notCheckedLine(event, nowMs))) return;
+    if (io.fileSize(path) > MAX_BYTES) compact(io, path, nowMs);
+  } catch {
+    /* recording is never a reason to change what the hook answered */
+  }
 }
 
 // ── `stepped-aside`: guard gave no decision because AgentTrail OS enforces here ──

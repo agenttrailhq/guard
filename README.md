@@ -623,10 +623,11 @@ that bypass those hooks or detect dangerous content inside a written file. In sh
   longer call always needs your approval, because the rest of it was not checked.
 - It does not see what the agent fetches from the web.
 - It **fails open** on its own errors. A crash inside the check or bad output lets the call
-  through to your agent's normal permission flow.
+  through to your agent's normal permission flow. `agenttrail-guard status` counts the crashes.
 - It **does not fail open on time**. A check that has not finished after 6 seconds, for
   example a guardrail whose pattern is slow on the input, asks for your approval (on Codex,
   it is blocked). The check runs on its own thread, so a slow pattern cannot stop the answer.
+  `agenttrail-guard status` counts these too.
 - When the hook cannot run at all, or is stuck in a file read the system never completes,
   your agent's own failure handling decides. Claude Code 2.1.295 or later blocks the call,
   because Guard's plugin sets `onFailure: "block"` (older Claude Code ignores the setting
@@ -1197,9 +1198,21 @@ for Codex CLI, and then what applies to all three.
 
 **All three**
 
-- In each section, when there is at least one, the number of crash records from the
-  guard's hook and the newest one's time. A record does not say which app ran the hook,
-  so every section shows the same count, labelled as shared.
+- In each section, when there is at least one in the last seven days, the checks that did
+  not finish: how many, what the app was told, why, and the newest one's time. For example,
+  `2 left to the app (crash), 1 sent for approval (out of time)`.
+  - `left to the app` means the guard gave no decision, and the app's own permission flow
+    went on. `sent for approval` and `blocked` are the answers the guard gave instead.
+  - It counts checks, not tool calls. Apps can run the hook twice for one action, and then
+    one action can count twice.
+  - **It counts only checks that started.** A hook that could not start, or that was stopped
+    from outside, leaves no record. Neither does one on a disk that stopped answering.
+    `status` prints a line that says so.
+- In each section, when there is at least one in the last seven days, the number of crash
+  records from the guard's hook and the newest one's time. A record does not say which app
+  ran the hook, so every section shows the same count, labelled as shared.
+- A `PROBLEM` line when `~/.agenttrail/guard/` or the decision log cannot be written,
+  because nothing is recorded then. A full disk is not detected.
 - Your own guardrails that are invalid, and settings in `config.json` that were ignored,
   including a pack name in `disabledPacks` that matches no pack, and an `enabledPacks`
   key left by an older release, which is no longer read.
@@ -1425,7 +1438,8 @@ build if it stops holding:
    exit 2 blocks the call as a deny would. The hook bundle contains no `process.exit`
    at all, so this is structural rather than a pattern someone remembered to grep for.
    The one other way it ends is by killing itself, after it has answered, and only when a
-   file read it started never returns, which would otherwise keep the process alive.
+   file read or a log write it started never returns, which would otherwise keep the
+   process alive.
 2. **It writes at most one JSON object to stdout and nothing else.**
    - For Claude Code: exactly one JSON object when it blocks, asks or warns, and no
      output when nothing matches. Output that does not start `{` and end `}` is
@@ -1445,9 +1459,8 @@ build if it stops holding:
      that the call was not checked.
    - For Cursor: where it has no opinion the guard answers `{}`, and the call goes
      through Cursor's own approval as if the guard were not installed. A parse error or
-     internal throw answers `{}` and writes a crash record, which `status` counts. The
-     guard's entries do not set `failClosed`, so a hook that cannot run, or runs past its
-     timeout, lets the call through.
+     internal throw answers `{}`. The guard's entries do not set `failClosed`, so a hook
+     that cannot run, or runs past its timeout, lets the call through.
    - For Codex: the guard never answers `allow`, which would skip Codex's own approval
      card, and never asks, because Codex rejects an answer that asks and runs the action;
      so a guardrail that would hold a call blocks it there instead. Where it has no
@@ -1461,6 +1474,10 @@ build if it stops holding:
    the same refusal or `ask` Guard gives an approval guardrail in Cursor, and a block in
    Codex. A call Guard does not check at all keeps its usual no-opinion answer. Where
    AgentTrail OS enforces the project, Guard stays silent only once it has confirmed that.
+
+   **A crash and a timeout both mean the call was not checked.** Each one leaves a line in
+   `events.jsonl`, and `agenttrail-guard status` shows how many there were in the last
+   seven days. A call that no guardrail matched leaves no line.
 
 </details>
 
@@ -1498,6 +1515,11 @@ give `--out`, because that file is for you to read and share.
   A Cursor terminal command passes two checkpoints and is still written once, and so
   does a Codex action that reaches both of the guard's Codex entries. It is what lets
   `status` tell you which guardrail is the noisy one.
+
+  A check that did not finish gets a line of its own, with `event` set to `not-checked` and
+  no guardrail id: the time, the `cause` (`crash`, `deadline`, or `unrecognized` for a call
+  from no app the guard knows), the `answer` the app was given (`none`, `ask` or `deny`),
+  and `agent`. It holds no command, no path and no tool name.
 
   We say we send you nothing, and separately we keep a file listing commands your
   assistant ran. Both are true, so here is exactly what that file is. **It never
