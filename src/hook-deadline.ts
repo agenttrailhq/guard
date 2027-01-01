@@ -13,10 +13,11 @@
  * ── What this thread does, and does not do ──────────────────────────────────
  * It reads stdin (a stream, not the thread pool), parses it, and decides the deadline answer
  * from the payload's event and tool names alone. It reads no file. A thread blocked in a
- * system call cannot be stopped, and Node waits for it before the process can exit, so all
- * file access happens on the worker. If the worker is stuck that way, `terminate()` never
- * resolves, and after {@link TERMINATE_GRACE_MS} the hook ends itself with `SIGKILL`. The
- * agent then sees a hook that failed, which only the agent's own fail-closed setting blocks.
+ * system call cannot be stopped, and Node waits for it before the process can exit, so the
+ * check's file access all happens on the worker. If the worker is stuck that way,
+ * `terminate()` never resolves, and after {@link TERMINATE_GRACE_MS} the hook ends itself with
+ * `SIGKILL`. The agent then sees a hook that failed, which only the agent's own fail-closed
+ * setting blocks.
  *
  * ── The deadline answer ─────────────────────────────────────────────────────
  * The same approval guard gives a call it cannot check in full, in each app's own terms
@@ -28,6 +29,14 @@
  *
  * The answer names no content. It is written once: the first of the worker's answer and
  * the deadline's wins, and the other is dropped.
+ *
+ * ── The log line ────────────────────────────────────────────────────────────
+ * When the answer sent is this thread's own, it also appends one `not-checked` line to the
+ * decision log (`core/events.ts`), because the worker may be stuck. The append starts only
+ * once the answer is flushed, never blocks this thread, and has the same grace as the worker.
+ * If it has not settled by then, which takes a file system that stopped answering, the hook
+ * ends itself as it does for a stuck worker. That is the one way the line can matter to the
+ * call: Cursor and Codex ignore the answer of a hook that was killed.
  */
 
 import { NOT_CHECKED_MESSAGE } from "./commands/hook.js";
@@ -37,6 +46,8 @@ import { codexCheckedEvent } from "./core/codex-mapper.js";
 import { buildCursorAnswer, NO_OPINION } from "./core/cursor-emit.js";
 import { cursorCheckedCall } from "./core/cursor-mapper.js";
 import { buildHookOutput } from "./core/emit.js";
+import { MAX_BYTES, type NotChecked, type NotCheckedCause, notCheckedLine } from "./core/events.js";
+import { eventsPath } from "./core/paths.js";
 import type {
   AgentSource,
   CodexHookPayload,
@@ -44,7 +55,14 @@ import type {
   GuardDecision,
 } from "./core/types.js";
 
-/** How long the check has, counted from the hook's start. Well inside the entries' 10 s. */
+/**
+ * How long the check has, counted from the hook's start. Well inside the entries' 10 s.
+ *
+ * Far more than a call needs: on a machine with a load average of 19, 80 whole hook runs (an
+ * `ls`, and a command at the 8,192-character cap) had a median of about 0.6 s and a slowest of
+ * 1.5 s, starting Node included. Neither value is a setting. A lower one would only leave more
+ * calls unchecked, and a higher one would only make a stuck check wait longer for its answer.
+ */
 export const HOOK_DEADLINE_MS = 6_000;
 
 /**
@@ -100,6 +118,11 @@ export interface SuperviseDeps {
   readonly readStdin: () => Promise<string>;
   /** Write the answer to stdout; resolves once it is flushed. */
   readonly write: (text: string) => Promise<void>;
+  /**
+   * Append a line to a file, unless that would take it past `maxBytes`. May stay pending: the
+   * grace bounds the wait.
+   */
+  readonly append: (path: string, line: string, maxBytes: number) => Promise<void>;
   readonly startWorker: (input: HookWorkerInput) => WorkerHandle;
   /** Run `fn` after `ms`; returns a cancel. */
   readonly schedule: (fn: () => void, ms: number) => () => void;
@@ -123,37 +146,61 @@ export interface DeadlineAnswerInput {
   readonly standDown: boolean;
 }
 
+/** The deadline's answer, and what the decision log says about it. */
+export interface DeadlineAnswer {
+  readonly output: string;
+  /** Absent when guard has no opinion on purpose, so there is no unfinished check to log. */
+  readonly notChecked?: Omit<NotChecked, "cause">;
+}
+
+/** Cursor's answer as the log names it, read from the bytes sent so the two cannot differ. */
+function cursorNotChecked(output: string): Omit<NotChecked, "cause"> {
+  const { permission } = JSON.parse(output) as { permission?: unknown };
+  return { answer: permission === "ask" ? "ask" : "deny", agent: "cursor" };
+}
+
 /**
  * The answer written when the check has not finished in time. Pure and cheap: event and tool
  * names only, no file and no pattern.
  */
-export function deadlineAnswer({ agent, payload, standDown }: DeadlineAnswerInput): string {
+export function deadlineAnswer({ agent, payload, standDown }: DeadlineAnswerInput): DeadlineAnswer {
   if (payload === undefined) {
     // Nothing to read the app or the event from: the flag decides the protocol, and the
     // answer must be valid for every event guard's entry for that app is registered on.
     switch (hookProtocolOf(agent ?? "claude")) {
-      case "cursor":
+      case "cursor": {
         // The approval-deny guard gives on `preToolUse`; a valid answer on both of guard's
         // Cursor events.
-        return buildCursorAnswer({
+        const { output } = buildCursorAnswer({
           launchedAs: agent,
           event: "preToolUse",
           tool: "",
           decision: ASK,
           cursorEntryPresent: false,
-        }).output;
+        });
+        return { output, notChecked: cursorNotChecked(output) };
+      }
       case "codex":
         // `PreToolUse` fires for every action, so this shape blocks there.
-        return buildCodexAnswer({ event: "PreToolUse", decision: ASK }).output;
+        return {
+          output: buildCodexAnswer({ event: "PreToolUse", decision: ASK }).output,
+          notChecked: { answer: "deny", agent: "codex" },
+        };
       default:
-        return buildHookOutput("ask", DEADLINE_REASON);
+        return {
+          output: buildHookOutput("ask", DEADLINE_REASON),
+          notChecked: { answer: "ask", agent: agent ?? "claude" },
+        };
     }
   }
 
   // The same choice of app `runHook` makes: a positive identification overrules the flag.
   const detected = detectAgent(payload);
   if (detected === undefined && agent === undefined) {
-    return buildHookOutput("allow", NOT_CHECKED_MESSAGE);
+    return {
+      output: buildHookOutput("allow", NOT_CHECKED_MESSAGE),
+      notChecked: { answer: "none", agent: "claude" },
+    };
   }
   let sentBy: AgentSource = agent ?? "claude";
   if (detected !== undefined && (agent === undefined || detected !== "claude")) sentBy = detected;
@@ -161,22 +208,31 @@ export function deadlineAnswer({ agent, payload, standDown }: DeadlineAnswerInpu
   switch (hookProtocolOf(sentBy)) {
     case "cursor": {
       const call = cursorCheckedCall(payload as CursorHookPayload);
-      if (call === undefined) return NO_OPINION;
-      return buildCursorAnswer({
+      if (call === undefined) return { output: NO_OPINION };
+      const { output, record } = buildCursorAnswer({
         launchedAs: agent,
         event: call.event,
         tool: call.tool,
         decision: ASK,
         cursorEntryPresent: false,
-      }).output;
+      });
+      // Not recorded: a shell call left to the checkpoint that can ask.
+      return record ? { output, notChecked: cursorNotChecked(output) } : { output };
     }
     case "codex": {
       const event = codexCheckedEvent(payload as CodexHookPayload);
-      if (event === undefined) return NO_ANSWER;
-      return buildCodexAnswer({ event, decision: ASK }).output;
+      if (event === undefined) return { output: NO_ANSWER };
+      return {
+        output: buildCodexAnswer({ event, decision: ASK }).output,
+        notChecked: { answer: "deny", agent: sentBy },
+      };
     }
     default:
-      return standDown ? "" : buildHookOutput("ask", DEADLINE_REASON);
+      if (standDown) return { output: "" };
+      return {
+        output: buildHookOutput("ask", DEADLINE_REASON),
+        notChecked: { answer: "ask", agent: sentBy },
+      };
   }
 }
 
@@ -192,8 +248,8 @@ function isWorkerMessage(value: unknown): value is HookWorkerMessage {
 /**
  * Run one hook call: read it, check it on a worker, write one answer, and end.
  *
- * Resolves when nothing more will happen: the worker has ended, or the hook is ending itself.
- * Never rejects.
+ * Resolves when nothing more will happen: the worker has ended and any log line is settled, or
+ * the hook is ending itself. Never rejects.
  */
 export async function superviseHook(deps: SuperviseDeps): Promise<void> {
   const deadlineMs = deps.deadlineMs ?? HOOK_DEADLINE_MS;
@@ -210,14 +266,17 @@ export async function superviseHook(deps: SuperviseDeps): Promise<void> {
     resolveDone = resolve;
   });
 
-  const answer = async (text: string): Promise<void> => {
-    if (answered) return;
+  /** Write the one answer. `true` when this call's answer is the one that went out. */
+  const answer = async (text: string): Promise<boolean> => {
+    if (answered) return false;
     answered = true;
-    if (text === "") return;
+    if (text === "") return true;
     try {
       await deps.write(text);
+      return true;
     } catch {
       /* stdout is gone; there is nobody left to answer */
+      return false;
     }
   };
 
@@ -230,17 +289,21 @@ export async function superviseHook(deps: SuperviseDeps): Promise<void> {
   };
 
   // The check did not finish, or cannot: answer, stop the worker, and end.
-  const failSafe = async (): Promise<void> => {
+  const failSafe = async (cause: NotCheckedCause): Promise<void> => {
     if (failing) return;
     failing = true;
-    await answer(deadlineAnswer({ agent: deps.agent, payload, standDown }));
+    const { output, notChecked } = deadlineAnswer({ agent: deps.agent, payload, standDown });
+    const sent = await answer(output);
     try {
       deps.releaseStdin();
     } catch {
       /* already closed */
     }
-    const running = worker;
-    if (running === undefined) {
+    // Both are started before either is waited for, and share one grace.
+    const pending: Promise<unknown>[] = [];
+    if (worker !== undefined) pending.push(worker.terminate());
+    if (sent && notChecked !== undefined) pending.push(record({ cause, ...notChecked }));
+    if (pending.length === 0) {
       finish();
       return;
     }
@@ -248,16 +311,19 @@ export async function superviseHook(deps: SuperviseDeps): Promise<void> {
     const cancelKill = deps.schedule(() => {
       if (!stopped) deps.killSelf();
     }, graceMs);
-    const stop = () => {
-      stopped = true;
-      cancelKill();
-      finish();
-    };
-    running.terminate().then(stop, stop);
+    await Promise.allSettled(pending);
+    stopped = true;
+    cancelKill();
+    finish();
   };
 
+  /** Append the `not-checked` line. Async, so a throw is a rejection like any other. */
+  async function record(event: NotChecked): Promise<void> {
+    await deps.append(eventsPath(deps.home), notCheckedLine(event, Date.now()), MAX_BYTES);
+  }
+
   cancelDeadline = deps.schedule(() => {
-    void failSafe();
+    void failSafe("deadline");
   }, deadlineMs);
 
   // Not awaited: a stdin nobody closes must not keep this function from settling once the
@@ -292,7 +358,7 @@ export async function superviseHook(deps: SuperviseDeps): Promise<void> {
       });
     } catch {
       // A worker that cannot start has not checked anything.
-      void failSafe();
+      void failSafe("crash");
       return;
     }
 
@@ -306,11 +372,11 @@ export async function superviseHook(deps: SuperviseDeps): Promise<void> {
     // check itself catches everything it throws. It is answered as the deadline is, not as
     // "not checked", because input can cause it on purpose.
     running.on("error", () => {
-      void failSafe();
+      void failSafe("crash");
     });
     running.on("exit", () => {
       if (answered) finish();
-      else void failSafe();
+      else void failSafe("crash");
     });
   }
 }

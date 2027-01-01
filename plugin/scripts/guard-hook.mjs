@@ -1000,16 +1000,16 @@ var require_parse = __commonJS({
         const analysis = analyzeRepeatedExtglob(body, opts);
         if ((token.type === "plus" || token.type === "star") && analysis.risky) {
           const safeOutput = analysis.safeOutput ? (token.output ? "" : ONE_CHAR) + (opts.capture ? `(${analysis.safeOutput})` : analysis.safeOutput) : void 0;
-          const open = tokens[token.tokensIndex];
-          open.type = "text";
-          open.value = literal;
-          open.output = safeOutput || utils.escapeRegex(literal);
+          const open2 = tokens[token.tokensIndex];
+          open2.type = "text";
+          open2.value = literal;
+          open2.output = safeOutput || utils.escapeRegex(literal);
           for (let i = token.tokensIndex + 1; i < tokens.length; i++) {
             tokens[i].value = "";
             tokens[i].output = "";
             delete tokens[i].suffix;
           }
-          state.output = token.output + open.output;
+          state.output = token.output + open2.output;
           state.backtrack = true;
           push({ type: "paren", extglob: true, value, output: "" });
           decrement("parens");
@@ -1229,15 +1229,15 @@ var require_parse = __commonJS({
         }
         if (value === "{" && opts.nobrace !== true) {
           increment("braces");
-          const open = {
+          const open2 = {
             type: "brace",
             value,
             output: "(",
             outputIndex: state.output.length,
             tokensIndex: state.tokens.length
           };
-          braces.push(open);
-          push(open);
+          braces.push(open2);
+          push(open2);
           continue;
         }
         if (value === "}") {
@@ -10969,38 +10969,38 @@ function substitutedProgram(text, start) {
   const close = start - 1;
   const c = text[close];
   if (c !== ")" && c !== "`") return false;
-  let open = -1;
+  let open2 = -1;
   for (let j = close - 1; j >= Math.max(0, close - 64); j--) {
     if (c === ")" ? text[j] === "(" && text[j - 1] === "$" : text[j] === "`") {
-      open = j;
+      open2 = j;
       break;
     }
   }
-  if (open === -1) return false;
-  let p = c === ")" ? open - 2 : open - 1;
+  if (open2 === -1) return false;
+  let p = c === ")" ? open2 - 2 : open2 - 1;
   const from = p - 8;
   while (p >= 0 && p > from && (text[p] === " " || text[p] === "	")) p--;
   const before = text[p];
   if (p >= 0 && !SEPARATORS.has(before) && before !== '"' && before !== "'") {
     return false;
   }
-  return PROGRAM_WORD.test(text.slice(open + 1, close));
+  return PROGRAM_WORD.test(text.slice(open2 + 1, close));
 }
 function argvProgram(text, offset, match) {
-  let open = -1;
-  if (match[0] === "[") open = offset;
+  let open2 = -1;
+  if (match[0] === "[") open2 = offset;
   else {
     for (let j = offset - 1; j >= Math.max(0, offset - WINDOW); j--) {
       const c = text[j];
       if (c === "[") {
-        open = j;
+        open2 = j;
         break;
       }
       if (c === "]" || c === "\n") break;
     }
   }
-  if (open === -1) return false;
-  const tokens = text.slice(open + 1, offset).split(",").map((element) => element.trim().replace(/["\\]/g, ""));
+  if (open2 === -1) return false;
+  const tokens = text.slice(open2 + 1, offset).split(",").map((element) => element.trim().replace(/["\\]/g, ""));
   return runsMysql(tokens);
 }
 function isMysqlPasswordFlag(match, offset, text) {
@@ -11424,6 +11424,22 @@ function createEventRecorder(io, now = Date.now) {
       }
     }
   };
+}
+function notCheckedLine({ cause, answer, agent }, nowMs) {
+  const ts = new Date(nowMs).toISOString();
+  return `${JSON.stringify({ ts, event: "not-checked", cause, answer, agent })}
+`;
+}
+function recordNotChecked(io, event, now = Date.now) {
+  try {
+    const home = io.homedir();
+    if (!io.mkdirp(guardDir(home))) return;
+    const nowMs = now();
+    const path = eventsPath(home);
+    if (!io.appendFile(path, notCheckedLine(event, nowMs))) return;
+    if (io.fileSize(path) > MAX_BYTES) compact(io, path, nowMs);
+  } catch {
+  }
 }
 var STEPPED_ASIDE_INTERVAL_MS = 60 * 60 * 1e3;
 function recordSteppedAside(io, projectKey, agent, now = Date.now) {
@@ -12110,6 +12126,7 @@ async function runHook(io, deps = {}) {
     }
     if (detected === void 0 && launchedAs === void 0) {
       claudeEmitter.emit("allow", NOT_CHECKED_MESSAGE);
+      recordNotChecked(io, { cause: "unrecognized", answer: "none", agent: sentBy });
       try {
         deps.captureCrash?.(new UnattributedPayload());
       } catch {
@@ -12130,6 +12147,7 @@ async function runHook(io, deps = {}) {
         unhandledAgent(protocol);
     }
   } catch (err) {
+    const alreadyAnswered = claudeEmitter.hasEmitted() || cursorEmitter.hasEmitted() || codexEmitter.hasEmitted();
     if (protocol === "cursor") {
       cursorEmitter.emit(NO_OPINION);
     } else if (protocol === "codex") {
@@ -12137,6 +12155,7 @@ async function runHook(io, deps = {}) {
     } else {
       claudeEmitter.emit("allow", NOT_CHECKED_MESSAGE);
     }
+    if (!alreadyAnswered) recordNotChecked(io, { cause: "crash", answer: "none", agent: sentBy });
     try {
       deps.captureCrash?.(err);
     } catch {
@@ -12313,48 +12332,71 @@ var HOOK_WORKER_MAX_HEAP_MB = 256;
 var HOOK_WORKER_ROLE = "agenttrail-guard-hook";
 var DEADLINE_REASON = "agenttrail-guard could not finish checking this action in time";
 var ASK = { decision: "ask", reason: DEADLINE_REASON, matches: [] };
+function cursorNotChecked(output) {
+  const { permission: permission2 } = JSON.parse(output);
+  return { answer: permission2 === "ask" ? "ask" : "deny", agent: "cursor" };
+}
 function deadlineAnswer({ agent, payload, standDown }) {
   if (payload === void 0) {
     switch (hookProtocolOf(agent ?? "claude")) {
-      case "cursor":
-        return buildCursorAnswer({
+      case "cursor": {
+        const { output } = buildCursorAnswer({
           launchedAs: agent,
           event: "preToolUse",
           tool: "",
           decision: ASK,
           cursorEntryPresent: false
-        }).output;
+        });
+        return { output, notChecked: cursorNotChecked(output) };
+      }
       case "codex":
-        return buildCodexAnswer({ event: "PreToolUse", decision: ASK }).output;
+        return {
+          output: buildCodexAnswer({ event: "PreToolUse", decision: ASK }).output,
+          notChecked: { answer: "deny", agent: "codex" }
+        };
       default:
-        return buildHookOutput("ask", DEADLINE_REASON);
+        return {
+          output: buildHookOutput("ask", DEADLINE_REASON),
+          notChecked: { answer: "ask", agent: agent ?? "claude" }
+        };
     }
   }
   const detected = detectAgent(payload);
   if (detected === void 0 && agent === void 0) {
-    return buildHookOutput("allow", NOT_CHECKED_MESSAGE);
+    return {
+      output: buildHookOutput("allow", NOT_CHECKED_MESSAGE),
+      notChecked: { answer: "none", agent: "claude" }
+    };
   }
   let sentBy = agent ?? "claude";
   if (detected !== void 0 && (agent === void 0 || detected !== "claude")) sentBy = detected;
   switch (hookProtocolOf(sentBy)) {
     case "cursor": {
       const call = cursorCheckedCall(payload);
-      if (call === void 0) return NO_OPINION;
-      return buildCursorAnswer({
+      if (call === void 0) return { output: NO_OPINION };
+      const { output, record } = buildCursorAnswer({
         launchedAs: agent,
         event: call.event,
         tool: call.tool,
         decision: ASK,
         cursorEntryPresent: false
-      }).output;
+      });
+      return record ? { output, notChecked: cursorNotChecked(output) } : { output };
     }
     case "codex": {
       const event = codexCheckedEvent(payload);
-      if (event === void 0) return NO_ANSWER;
-      return buildCodexAnswer({ event, decision: ASK }).output;
+      if (event === void 0) return { output: NO_ANSWER };
+      return {
+        output: buildCodexAnswer({ event, decision: ASK }).output,
+        notChecked: { answer: "deny", agent: sentBy }
+      };
     }
     default:
-      return standDown ? "" : buildHookOutput("ask", DEADLINE_REASON);
+      if (standDown) return { output: "" };
+      return {
+        output: buildHookOutput("ask", DEADLINE_REASON),
+        notChecked: { answer: "ask", agent: sentBy }
+      };
   }
 }
 function isWorkerMessage(value) {
@@ -12380,12 +12422,14 @@ async function superviseHook(deps) {
     resolveDone = resolve2;
   });
   const answer = async (text) => {
-    if (answered) return;
+    if (answered) return false;
     answered = true;
-    if (text === "") return;
+    if (text === "") return true;
     try {
       await deps.write(text);
+      return true;
     } catch {
+      return false;
     }
   };
   let cancelDeadline = () => {
@@ -12396,16 +12440,19 @@ async function superviseHook(deps) {
     cancelDeadline();
     resolveDone();
   };
-  const failSafe = async () => {
+  const failSafe = async (cause) => {
     if (failing) return;
     failing = true;
-    await answer(deadlineAnswer({ agent: deps.agent, payload, standDown }));
+    const { output, notChecked } = deadlineAnswer({ agent: deps.agent, payload, standDown });
+    const sent = await answer(output);
     try {
       deps.releaseStdin();
     } catch {
     }
-    const running = worker;
-    if (running === void 0) {
+    const pending = [];
+    if (worker !== void 0) pending.push(worker.terminate());
+    if (sent && notChecked !== void 0) pending.push(record({ cause, ...notChecked }));
+    if (pending.length === 0) {
       finish();
       return;
     }
@@ -12413,15 +12460,16 @@ async function superviseHook(deps) {
     const cancelKill = deps.schedule(() => {
       if (!stopped) deps.killSelf();
     }, graceMs);
-    const stop = () => {
-      stopped = true;
-      cancelKill();
-      finish();
-    };
-    running.terminate().then(stop, stop);
+    await Promise.allSettled(pending);
+    stopped = true;
+    cancelKill();
+    finish();
   };
+  async function record(event) {
+    await deps.append(eventsPath(deps.home), notCheckedLine(event, Date.now()), MAX_BYTES);
+  }
   cancelDeadline = deps.schedule(() => {
-    void failSafe();
+    void failSafe("deadline");
   }, deadlineMs);
   void start();
   return done;
@@ -12446,7 +12494,7 @@ async function superviseHook(deps) {
         home: deps.home
       });
     } catch {
-      void failSafe();
+      void failSafe("crash");
       return;
     }
     const running = worker;
@@ -12456,11 +12504,11 @@ async function superviseHook(deps) {
       else void answer(message.text);
     });
     running.on("error", () => {
-      void failSafe();
+      void failSafe("crash");
     });
     running.on("exit", () => {
       if (answered) finish();
-      else void failSafe();
+      else void failSafe("crash");
     });
   }
 }
@@ -12482,12 +12530,28 @@ import {
   unlinkSync,
   writeFileSync
 } from "fs";
+import { mkdir, open } from "fs/promises";
 import { homedir } from "os";
-import { join as join4 } from "path";
+import { dirname as dirname2, join as join4 } from "path";
 function writeStdoutFlushed(text) {
   return new Promise((resolve2) => {
     process.stdout.write(text, () => resolve2());
   });
+}
+async function appendLineAsync(path, line, maxBytes) {
+  try {
+    await mkdir(dirname2(path), { recursive: true, mode: 448 });
+    const { O_APPEND, O_CREAT, O_WRONLY, O_NONBLOCK = 0 } = constants;
+    const file2 = await open(path, O_APPEND | O_CREAT | O_WRONLY | O_NONBLOCK, 384);
+    try {
+      const stat = await file2.stat();
+      if (!stat.isFile() || stat.size + Buffer.byteLength(line, "utf8") > maxBytes) return;
+      await file2.appendFile(line, "utf8");
+    } finally {
+      await file2.close();
+    }
+  } catch {
+  }
 }
 function createRealIO() {
   return {
@@ -12613,6 +12677,7 @@ function runHookWithDeadline(agent, workerUrl) {
     home: homedir2(),
     readStdin: () => createRealIO().readStdin(),
     write: writeStdoutFlushed,
+    append: appendLineAsync,
     startWorker: (workerInput) => new Worker(workerUrl, {
       workerData: workerInput,
       resourceLimits: { maxOldGenerationSizeMb: HOOK_WORKER_MAX_HEAP_MB },

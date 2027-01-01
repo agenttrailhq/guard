@@ -17,13 +17,16 @@ import { fileURLToPath } from "node:url";
 import ts from "typescript";
 import { describe, expect, it } from "vitest";
 import { runStatus } from "../commands/status.js";
-import { parseDecisionLog } from "../core/decision-log.js";
+import { parseDecisionLog, unfinishedChecks } from "../core/decision-log.js";
 import {
   createEventRecorder,
   DEDUP_WINDOW_MS,
   MAX_AGE_MS,
   MAX_BYTES,
   NOOP_RECORDER,
+  type NotChecked,
+  notCheckedLine,
+  recordNotChecked,
   TARGET_BYTES,
 } from "../core/events.js";
 import { eventsPath } from "../core/paths.js";
@@ -548,6 +551,115 @@ describe("never fatal — every IO member forced to fail in turn", () => {
     expect(() =>
       NOOP_RECORDER.record({ mapped: call("x"), decision: denied(), agent: "claude" }),
     ).not.toThrow();
+  });
+});
+
+describe("not-checked: a check that did not finish", () => {
+  const NOW = Date.parse("2026-09-15T12:00:00.000Z");
+  const DAY = 86_400_000;
+  const CRASH: NotChecked = { cause: "crash", answer: "none", agent: "claude" };
+  const at = (daysAgo: number, event: Partial<NotChecked> = {}) =>
+    notCheckedLine({ ...CRASH, ...event }, NOW - daysAgo * DAY);
+
+  it("writes exactly {ts, event, cause, answer, agent}, in that order, on one line", () => {
+    const { io, files } = fakeFs();
+    recordNotChecked(io, CRASH, () => NOW);
+    expect(files.get(LOG)).toBe(
+      '{"ts":"2026-09-15T12:00:00.000Z","event":"not-checked","cause":"crash","answer":"none","agent":"claude"}\n',
+    );
+  });
+
+  it("is not a decision: the decision reader skips it", () => {
+    expect(parseDecisionLog(at(0))).toEqual([]);
+  });
+
+  it("a burst of them pushes no decision out of the reader's last 500", () => {
+    const { io, files } = fakeFs();
+    const recorder = createEventRecorder(io, () => NOW);
+    for (let i = 0; i < 10; i += 1) {
+      recorder.record({ mapped: call(`cmd ${i}`), decision: denied(), agent: "claude" });
+    }
+    for (let i = 0; i < 600; i += 1) recordNotChecked(io, CRASH, () => NOW);
+    expect(parseDecisionLog(files.get(LOG)).map((r) => r.command)).toEqual(
+      Array.from({ length: 10 }, (_, i) => `cmd ${i}`),
+    );
+  });
+
+  it("the reader still returns the LAST decisions, oldest first, up to its limit", () => {
+    const { io, files } = fakeFs();
+    const recorder = createEventRecorder(io, () => NOW);
+    for (let i = 0; i < 5; i += 1) {
+      recorder.record({ mapped: call(`cmd ${i}`), decision: denied(), agent: "claude" });
+    }
+    expect(parseDecisionLog(files.get(LOG), 2).map((r) => r.command)).toEqual(["cmd 3", "cmd 4"]);
+  });
+
+  it("is under the same size cap: crossing it compacts the log", () => {
+    const line = at(0);
+    const { io, files } = fakeFs({ [LOG]: line.repeat(Math.ceil(MAX_BYTES / line.length)) });
+    recordNotChecked(io, CRASH, () => NOW);
+    expect(Buffer.byteLength(files.get(LOG) ?? "", "utf8")).toBeLessThanOrEqual(TARGET_BYTES);
+  });
+
+  it.each([
+    "homedir",
+    "mkdirp",
+    "appendFile",
+    "fileSize",
+  ] as const)("never fatal: a throw from %s is swallowed", (member) => {
+    const { io } = fakeFs();
+    const broken: GuardIO = {
+      ...io,
+      [member]: () => {
+        throw new Error("boom");
+      },
+    };
+    expect(() => recordNotChecked(broken, CRASH)).not.toThrow();
+  });
+
+  it("counts one app's lines in the window, by answer and cause, with the newest time", () => {
+    const log = [
+      at(8),
+      at(6),
+      at(3),
+      at(2, { cause: "deadline", answer: "ask" }),
+      at(1, { agent: "cursor", cause: "deadline", answer: "deny" }),
+      at(-1),
+    ].join("");
+    expect(unfinishedChecks(log, "claude", NOW, 7 * DAY)).toEqual({
+      counts: [
+        { answer: "none", cause: "crash", count: 2 },
+        { answer: "ask", cause: "deadline", count: 1 },
+      ],
+      newest: NOW - 2 * DAY,
+    });
+    expect(unfinishedChecks(log, "cursor", NOW, 7 * DAY)?.counts).toEqual([
+      { answer: "deny", cause: "deadline", count: 1 },
+    ]);
+    expect(unfinishedChecks(log, "codex", NOW, 7 * DAY)).toBeUndefined();
+  });
+
+  it("skips damaged lines, unknown values and decisions", () => {
+    const log = [
+      '{"ts":"2026-09-15T11:00:00.000Z","event":"not-checked","cause":"cr',
+      JSON.stringify({ ts: "nope", event: "not-checked", ...CRASH }),
+      JSON.stringify({
+        ts: new Date(NOW).toISOString(),
+        event: "not-checked",
+        ...CRASH,
+        cause: "x",
+      }),
+      JSON.stringify({
+        ts: new Date(NOW).toISOString(),
+        event: "not-checked",
+        ...CRASH,
+        answer: 1,
+      }),
+      JSON.stringify({ ts: new Date(NOW).toISOString(), ruleId: "not-checked", ...CRASH }),
+      "null",
+    ].join("\n");
+    expect(unfinishedChecks(log, "claude", NOW, 7 * DAY)).toBeUndefined();
+    expect(unfinishedChecks(undefined, "claude", NOW, 7 * DAY)).toBeUndefined();
   });
 });
 

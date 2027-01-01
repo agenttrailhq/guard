@@ -12,7 +12,15 @@
  */
 
 import { execFileSync, spawn } from "node:child_process";
-import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -22,8 +30,10 @@ import { NOT_CHECKED_MESSAGE, runHook } from "../commands/hook.js";
 import { codexCheckedEvent, mapCodexCall } from "../core/codex-mapper.js";
 import { NO_OPINION } from "../core/cursor-emit.js";
 import { cursorCheckedCall, mapCursorCall } from "../core/cursor-mapper.js";
+import { MAX_BYTES, type NotChecked } from "../core/events.js";
 import { joinSearchPath, trimTrailingSeparators } from "../core/mapper.js";
 import { enforcedProjectsPath, OS_PLUGIN_ID, tokenFingerprint } from "../core/os-step-aside.js";
+import { eventsPath } from "../core/paths.js";
 import type { CodexHookPayload, CursorHookPayload } from "../core/types.js";
 import {
   DEADLINE_REASON,
@@ -73,22 +83,26 @@ function parsed(text: string): Record<string, unknown> {
   return JSON.parse(text) as Record<string, unknown>;
 }
 
+/** The bytes `deadlineAnswer` gives. What it says about the log line is tested on its own. */
+const answerFor = (input: Parameters<typeof deadlineAnswer>[0]): string =>
+  deadlineAnswer(input).output;
+
 // ── deadlineAnswer ──────────────────────────────────────────────────────────
 
 describe("deadlineAnswer: what the hook says when the check did not finish", () => {
   it("no payload, Claude Code: ask", () => {
-    expect(deadlineAnswer({ agent: "claude", standDown: false })).toBe(CLAUDE_ASK);
-    expect(deadlineAnswer({ standDown: false })).toBe(CLAUDE_ASK);
+    expect(answerFor({ agent: "claude", standDown: false })).toBe(CLAUDE_ASK);
+    expect(answerFor({ standDown: false })).toBe(CLAUDE_ASK);
   });
 
   it("no payload, Cursor: a deny that is valid on both of guard's Cursor events", () => {
-    const answer = parsed(deadlineAnswer({ agent: "cursor", standDown: false }));
+    const answer = parsed(answerFor({ agent: "cursor", standDown: false }));
     expect(answer.permission).toBe("deny");
     expect(String(answer.user_message)).toContain(DEADLINE_REASON);
   });
 
   it("no payload, Codex: the PreToolUse deny shape", () => {
-    const answer = parsed(deadlineAnswer({ agent: "codex", standDown: false }));
+    const answer = parsed(answerFor({ agent: "codex", standDown: false }));
     expect(answer.hookSpecificOutput).toMatchObject({
       hookEventName: "PreToolUse",
       permissionDecision: "deny",
@@ -97,14 +111,14 @@ describe("deadlineAnswer: what the hook says when the check did not finish", () 
 
   it("a call guard does not check keeps today's no-opinion answer", () => {
     expect(
-      deadlineAnswer({
+      answerFor({
         agent: "cursor",
         payload: cursor({ hook_event_name: "afterFileEdit", file_path: "/x" }),
         standDown: false,
       }),
     ).toBe(NO_OPINION);
     expect(
-      deadlineAnswer({
+      answerFor({
         agent: "codex",
         payload: codex("PreToolUse", "view_image", { path: "/x" }),
         standDown: false,
@@ -113,21 +127,21 @@ describe("deadlineAnswer: what the hook says when the check did not finish", () 
   });
 
   it("a payload no app claims, with no --agent, gets today's not-checked note", () => {
-    expect(deadlineAnswer({ payload: { hello: 1 }, standDown: false })).toBe(
+    expect(answerFor({ payload: { hello: 1 }, standDown: false })).toBe(
       JSON.stringify({ systemMessage: NOT_CHECKED_MESSAGE }),
     );
   });
 
   it("Claude Code: silent only after a reported stand-down; otherwise ask", () => {
-    expect(deadlineAnswer({ agent: "claude", payload: claude("ls"), standDown: true })).toBe("");
-    expect(deadlineAnswer({ agent: "claude", payload: claude("ls"), standDown: false })).toBe(
+    expect(answerFor({ agent: "claude", payload: claude("ls"), standDown: true })).toBe("");
+    expect(answerFor({ agent: "claude", payload: claude("ls"), standDown: false })).toBe(
       CLAUDE_ASK,
     );
   });
 
   it("Cursor: approval-deny at preToolUse, ask at beforeShellExecution, Shell defers", () => {
     const pre = parsed(
-      deadlineAnswer({
+      answerFor({
         agent: "cursor",
         payload: cursor({ hook_event_name: "preToolUse", tool_name: "MCP:run", tool_input: {} }),
         standDown: false,
@@ -135,7 +149,7 @@ describe("deadlineAnswer: what the hook says when the check did not finish", () 
     );
     expect(pre.permission).toBe("deny");
     const shell = parsed(
-      deadlineAnswer({
+      answerFor({
         agent: "cursor",
         payload: cursor({ hook_event_name: "beforeShellExecution", command: "ls" }),
         standDown: false,
@@ -143,7 +157,7 @@ describe("deadlineAnswer: what the hook says when the check did not finish", () 
     );
     expect(shell.permission).toBe("ask");
     expect(
-      deadlineAnswer({
+      answerFor({
         agent: "cursor",
         payload: cursor({ hook_event_name: "preToolUse", tool_name: "Shell", tool_input: {} }),
         standDown: false,
@@ -153,7 +167,7 @@ describe("deadlineAnswer: what the hook says when the check did not finish", () 
 
   it("Cursor under guard's Claude Code plugin: the only checkpoint, so it refuses", () => {
     const answer = parsed(
-      deadlineAnswer({
+      answerFor({
         agent: "claude",
         payload: cursor({ hook_event_name: "preToolUse", tool_name: "Shell", tool_input: {} }),
         standDown: false,
@@ -165,7 +179,7 @@ describe("deadlineAnswer: what the hook says when the check did not finish", () 
   it("Codex: the deny shape of the payload's own event", () => {
     for (const event of ["PreToolUse", "PermissionRequest"] as const) {
       const answer = parsed(
-        deadlineAnswer({
+        answerFor({
           agent: "codex",
           payload: codex(event, "Bash", { command: "ls" }),
           standDown: false,
@@ -178,15 +192,93 @@ describe("deadlineAnswer: what the hook says when the check did not finish", () 
 
   it("never answers allow", () => {
     const cases = [
-      deadlineAnswer({ agent: "claude", payload: claude("ls"), standDown: false }),
-      deadlineAnswer({ agent: "cursor", standDown: false }),
-      deadlineAnswer({ agent: "codex", standDown: false }),
+      answerFor({ agent: "claude", payload: claude("ls"), standDown: false }),
+      answerFor({ agent: "cursor", standDown: false }),
+      answerFor({ agent: "codex", standDown: false }),
     ];
     for (const text of cases) expect(text).not.toMatch(/"allow"/);
   });
 });
 
 // ── The checked-call lookups agree with the mappers ─────────────────────────
+
+describe("deadlineAnswer: what it says to log", () => {
+  const shell = { hook_event_name: "beforeShellExecution", command: "ls" };
+  const cases: [string, Parameters<typeof deadlineAnswer>[0], object | undefined][] = [
+    [
+      "Claude Code",
+      { agent: "claude", payload: claude("ls"), standDown: false },
+      { answer: "ask", agent: "claude" },
+    ],
+    [
+      "Cursor beforeShellExecution",
+      { agent: "cursor", payload: cursor(shell), standDown: false },
+      { answer: "ask", agent: "cursor" },
+    ],
+    [
+      "Cursor preToolUse, which refuses",
+      {
+        agent: "cursor",
+        payload: cursor({ hook_event_name: "preToolUse", tool_name: "MCP:run", tool_input: {} }),
+        standDown: false,
+      },
+      { answer: "deny", agent: "cursor" },
+    ],
+    [
+      "Cursor's call through the Claude Code plugin",
+      { agent: "claude", payload: cursor(shell), standDown: false },
+      { answer: "deny", agent: "cursor" },
+    ],
+    [
+      "Codex",
+      { agent: "codex", payload: codex("PreToolUse", "Bash", { command: "ls" }), standDown: false },
+      { answer: "deny", agent: "codex" },
+    ],
+    ["no payload, no flag", { standDown: false }, { answer: "ask", agent: "claude" }],
+    [
+      "no payload, Cursor",
+      { agent: "cursor", standDown: false },
+      { answer: "deny", agent: "cursor" },
+    ],
+    ["no payload, Codex", { agent: "codex", standDown: false }, { answer: "deny", agent: "codex" }],
+    [
+      "a payload no app claims",
+      { payload: { hello: 1 }, standDown: false },
+      { answer: "none", agent: "claude" },
+    ],
+    [
+      "a confirmed stand-down",
+      { agent: "claude", payload: claude("ls"), standDown: true },
+      undefined,
+    ],
+    [
+      "a Cursor shell call left to the next checkpoint",
+      {
+        agent: "cursor",
+        payload: cursor({
+          hook_event_name: "preToolUse",
+          tool_name: "Shell",
+          tool_input: { command: "ls" },
+        }),
+        standDown: false,
+      },
+      undefined,
+    ],
+    [
+      "a Cursor event guard does not check",
+      { agent: "cursor", payload: cursor({ hook_event_name: "afterFileEdit" }), standDown: false },
+      undefined,
+    ],
+    [
+      "a Codex tool guard does not check",
+      { agent: "codex", payload: codex("PreToolUse", "view_image", {}), standDown: false },
+      undefined,
+    ],
+  ];
+  it.each(cases)("%s", (_label, input, expected) => {
+    expect(deadlineAnswer(input).notChecked).toEqual(expected);
+  });
+});
 
 describe("the deadline's checked-call lookups agree with the mappers", () => {
   const cursorEvents = [
@@ -293,19 +385,41 @@ function fakeWorker(terminate: "resolves" | "hangs" = "resolves"): FakeWorker {
   return worker;
 }
 
-function harness(opts: { stdin?: Promise<string>; worker?: FakeWorker; startThrows?: boolean }) {
+function harness(opts: {
+  stdin?: Promise<string>;
+  worker?: FakeWorker;
+  startThrows?: boolean;
+  agent?: "claude" | "cursor" | "codex";
+  record?: () => Promise<void>;
+  writeThrows?: boolean;
+  /** The answer takes a turn of the event loop to flush. */
+  slowWrite?: boolean;
+}) {
   const timers: { fn: () => void; ms: number; cancelled: boolean }[] = [];
   const writes: string[] = [];
   const started: HookWorkerInput[] = [];
+  const recorded: NotChecked[] = [];
+  /** What happened, in order: the answer, then the log line. */
+  const order: string[] = [];
   const state = { killed: 0, released: 0 };
   const worker = opts.worker ?? fakeWorker();
   const run = superviseHook({
-    agent: "claude",
+    agent: opts.agent ?? "claude",
     cwd: "/w",
     home: "/h",
     readStdin: () => opts.stdin ?? Promise.resolve(JSON.stringify(claude("ls"))),
     write: async (text) => {
+      if (opts.writeThrows) throw new Error("EPIPE");
+      if (opts.slowWrite) await new Promise((r) => setImmediate(r));
       writes.push(text);
+      order.push("answer flushed");
+    },
+    append: (path, line, maxBytes) => {
+      expect([path, maxBytes]).toEqual([eventsPath("/h"), MAX_BYTES]);
+      order.push("record started");
+      const { cause, answer, agent } = JSON.parse(line) as NotChecked;
+      recorded.push({ cause, answer, agent });
+      return opts.record?.() ?? Promise.resolve();
     },
     startWorker: (input) => {
       if (opts.startThrows) throw new Error("EAGAIN");
@@ -328,10 +442,12 @@ function harness(opts: { stdin?: Promise<string>; worker?: FakeWorker; startThro
   });
   const fire = async (ms: number) => {
     for (const timer of timers.filter((t) => t.ms === ms && !t.cancelled)) timer.fn();
-    await new Promise((r) => setImmediate(r));
+    await settle();
   };
-  const settle = () => new Promise((r) => setImmediate(r));
-  return { run, writes, started, state, worker, timers, fire, settle };
+  const settle = async () => {
+    for (let i = 0; i < 4; i += 1) await new Promise((r) => setImmediate(r));
+  };
+  return { run, writes, started, recorded, order, state, worker, timers, fire, settle };
 }
 
 describe("superviseHook: one answer, and the hook always ends", () => {
@@ -445,6 +561,121 @@ describe("superviseHook: one answer, and the hook always ends", () => {
   });
 });
 
+describe("superviseHook: the log line for a check that did not finish", () => {
+  const DEADLINE: NotChecked = { cause: "deadline", answer: "ask", agent: "claude" };
+
+  it("at the deadline: one line, started only once the answer is flushed", async () => {
+    const h = harness({ slowWrite: true });
+    await h.settle();
+    await h.fire(HOOK_DEADLINE_MS);
+    await h.run;
+    expect(h.recorded).toEqual([DEADLINE]);
+    expect(h.order).toEqual(["answer flushed", "record started"]);
+    expect(h.state.killed).toBe(0);
+    expect(h.timers.every((t) => t.cancelled || t.ms === HOOK_DEADLINE_MS)).toBe(true);
+  });
+
+  it("a stdin nobody closes: one line, though there is no worker to stop", async () => {
+    const h = harness({ stdin: new Promise(() => {}) });
+    await h.fire(HOOK_DEADLINE_MS);
+    await h.run;
+    expect(h.recorded).toEqual([DEADLINE]);
+  });
+
+  it.each([
+    [
+      "runs out of memory",
+      (w: FakeWorker) =>
+        w.emit("error", Object.assign(new Error("oom"), { code: "ERR_WORKER_OUT_OF_MEMORY" })),
+    ],
+    ["ends without answering", (w: FakeWorker) => w.emit("exit", 1)],
+  ])("a worker that %s is a crash, with the deadline's answer", async (_label, fail) => {
+    const h = harness({});
+    await h.settle();
+    fail(h.worker);
+    await h.run;
+    expect(h.recorded).toEqual([{ ...DEADLINE, cause: "crash" }]);
+  });
+
+  it("a worker that cannot start is a crash", async () => {
+    const h = harness({ startThrows: true });
+    await h.run;
+    expect(h.recorded).toEqual([{ ...DEADLINE, cause: "crash" }]);
+  });
+
+  it("no line when the worker answered, whatever it does afterwards", async () => {
+    const hung = harness({ worker: fakeWorker("hangs") });
+    await hung.settle();
+    hung.worker.emit("message", { kind: "answer", text: "ANSWER" });
+    await hung.settle();
+    await hung.fire(HOOK_DEADLINE_MS);
+    await hung.fire(TERMINATE_GRACE_MS);
+    expect(hung.recorded).toEqual([]);
+
+    const empty = harness({});
+    await empty.settle();
+    empty.worker.emit("message", { kind: "answer", text: "" });
+    empty.worker.emit("exit", 0);
+    await empty.run;
+    expect(empty.recorded).toEqual([]);
+  });
+
+  it("no line when the answer could not be written", async () => {
+    const h = harness({ writeThrows: true });
+    await h.settle();
+    await h.fire(HOOK_DEADLINE_MS);
+    await h.run;
+    expect(h.recorded).toEqual([]);
+  });
+
+  it("no line for a confirmed stand-down", async () => {
+    const h = harness({});
+    await h.settle();
+    h.worker.emit("message", { kind: "stepAside", standDown: true });
+    await h.fire(HOOK_DEADLINE_MS);
+    await h.run;
+    expect(h.recorded).toEqual([]);
+  });
+
+  it.each([
+    ["rejects", () => Promise.reject(new Error("ENOSPC"))],
+    [
+      "throws",
+      () => {
+        throw new Error("boom");
+      },
+    ],
+  ])("a write that %s ends the hook as usual", async (_label, record) => {
+    const h = harness({ record });
+    await h.settle();
+    await h.fire(HOOK_DEADLINE_MS);
+    await h.run;
+    expect(h.writes).toEqual([CLAUDE_ASK]);
+    expect(h.state.killed).toBe(0);
+  });
+
+  // The one case where the line costs something: a busy check whose log write never settles
+  // ends with a kill instead of 0, and Cursor and Codex ignore the answer of a killed hook.
+  it.each([
+    "claude",
+    "cursor",
+    "codex",
+  ] as const)("a write that never settles, %s: answered first, then killed at the grace", async (agent) => {
+    const h = harness({
+      agent,
+      stdin: Promise.resolve("not json"),
+      record: () => new Promise(() => {}),
+    });
+    await h.settle();
+    await h.fire(HOOK_DEADLINE_MS);
+    expect(h.writes).toHaveLength(1);
+    expect(h.worker.terminated).toBe(1);
+    expect(h.state.killed).toBe(0);
+    await h.fire(TERMINATE_GRACE_MS);
+    expect(h.state.killed).toBe(1);
+  });
+});
+
 // ── runHook reports the answer and the step-aside result ────────────────────
 
 function memoryIO(input: string, files: Record<string, string> = {}): GuardIO {
@@ -552,13 +783,32 @@ function run(
 
 const IN_TIME_MS = HOOK_DEADLINE_MS + 1_500;
 
+const logOf = (dir: string): string => join(dir, ".agenttrail", "guard", "events.jsonl");
+
+/** The decision log's lines, parsed. */
+function logged(dir: string): Record<string, unknown>[] {
+  if (!existsSync(logOf(dir))) return [];
+  const lines = readFileSync(logOf(dir), "utf8").split("\n").filter(Boolean);
+  return lines.map(parsed);
+}
+
+/** The one line a check that did not finish leaves: these five keys and nothing else. */
+function expectOneLine(dir: string, cause: string, answer: string, agent: string): void {
+  const lines = logged(dir);
+  expect(lines).toEqual([{ ts: expect.any(String), event: "not-checked", cause, answer, agent }]);
+  expect(Object.keys(lines[0] ?? {})).toEqual(["ts", "event", "cause", "answer", "agent"]);
+  expect(Number.isNaN(Date.parse(String(lines[0]?.ts)))).toBe(false);
+}
+
 describe.concurrent("the built hook, hung on purpose, is decided and never allowed", () => {
   beforeAll(() => {
     execFileSync(TSUP_BIN, [], { cwd: PKG_ROOT, stdio: "pipe" });
   }, 180_000);
 
   it("Claude Code, a slow rule: ask, exit 0, in time", async () => {
-    const r = await run(["--agent", "claude"], JSON.stringify(claude(SLOW_TEXT)), home());
+    const dir = home();
+    const r = await run(["--agent", "claude"], JSON.stringify(claude(SLOW_TEXT)), dir);
+    expectOneLine(dir, "deadline", "ask", "claude");
     expect(r.stdout).toBe(CLAUDE_ASK);
     expect(r.status).toBe(0);
     expect(r.ms).toBeLessThan(IN_TIME_MS);
@@ -603,7 +853,9 @@ describe.concurrent("the built hook, hung on purpose, is decided and never allow
       // A field the tool runs: only those are read by a command rule on an MCP call.
       tool_input: { command: SLOW_TEXT },
     });
-    const r = await run(["--agent", "cursor"], JSON.stringify(payload), home());
+    const dir = home();
+    const r = await run(["--agent", "cursor"], JSON.stringify(payload), dir);
+    expectOneLine(dir, "deadline", "deny", "cursor");
     expect(parsed(r.stdout).permission).toBe("deny");
     expect(r.status).toBe(0);
     expect(r.ms).toBeLessThan(IN_TIME_MS);
@@ -611,22 +863,26 @@ describe.concurrent("the built hook, hung on purpose, is decided and never allow
 
   it("Cursor beforeShellExecution, a slow rule: ask", async () => {
     const payload = cursor({ hook_event_name: "beforeShellExecution", command: SLOW_TEXT });
-    const r = await run(["--agent", "cursor"], JSON.stringify(payload), home());
+    const dir = home();
+    const r = await run(["--agent", "cursor"], JSON.stringify(payload), dir);
+    expectOneLine(dir, "deadline", "ask", "cursor");
     expect(parsed(r.stdout).permission).toBe("ask");
     expect(r.status).toBe(0);
     expect(r.ms).toBeLessThan(IN_TIME_MS);
   });
 
   it("Codex PreToolUse and PermissionRequest, a slow rule: each event's deny", async () => {
+    const dirs = [home(), home()];
     const [pre, perm] = await Promise.all(
-      (["PreToolUse", "PermissionRequest"] as const).map((event) =>
+      (["PreToolUse", "PermissionRequest"] as const).map((event, i) =>
         run(
           ["--agent", "codex"],
           JSON.stringify(codex(event, "Bash", { command: SLOW_TEXT })),
-          home(),
+          dirs[i] as string,
         ),
       ),
     );
+    for (const dir of dirs) expectOneLine(dir, "deadline", "deny", "codex");
     expect(parsed(pre.stdout).hookSpecificOutput).toMatchObject({
       hookEventName: "PreToolUse",
       permissionDecision: "deny",
@@ -660,9 +916,14 @@ describe.concurrent("the built hook, hung on purpose, is decided and never allow
   });
 
   it("a stdin nobody closes: each protocol's no-payload answer, exit 0, in time", async () => {
+    const agents = ["claude", "cursor", "codex"];
+    const dirs = agents.map(() => home(false));
     const [c, cu, co] = await Promise.all(
-      ["claude", "cursor", "codex"].map((agent) => run(["--agent", agent], undefined, home(false))),
+      agents.map((agent, i) => run(["--agent", agent], undefined, dirs[i] as string)),
     );
+    expectOneLine(dirs[0] as string, "deadline", "ask", "claude");
+    expectOneLine(dirs[1] as string, "deadline", "deny", "cursor");
+    expectOneLine(dirs[2] as string, "deadline", "deny", "codex");
     expect(c?.stdout).toBe(CLAUDE_ASK);
     expect(parsed(cu?.stdout ?? "").permission).toBe("deny");
     expect(parsed(co?.stdout ?? "").hookSpecificOutput).toMatchObject({
@@ -684,8 +945,48 @@ describe.concurrent("the built hook, hung on purpose, is decided and never allow
       expect(r.stdout).toBe(CLAUDE_ASK);
       expect(r.signal).toBe("SIGKILL");
       expect(r.ms).toBeLessThan(IN_TIME_MS + TERMINATE_GRACE_MS);
+      // Written before the hook ended itself.
+      expectOneLine(dir, "deadline", "ask", "claude");
     },
   );
+
+  it.skipIf(process.platform === "win32")(
+    "a log that is not a regular file costs nothing: same answer, exit 0, in time",
+    async () => {
+      const dir = home();
+      execFileSync("mkfifo", [logOf(dir)]);
+      const r = await run(
+        ["--agent", "codex"],
+        JSON.stringify(codex("PreToolUse", "Bash", { command: SLOW_TEXT })),
+        dir,
+      );
+      expect(parsed(r.stdout).hookSpecificOutput).toMatchObject({ permissionDecision: "deny" });
+      expect(r.status).toBe(0);
+      expect(r.ms).toBeLessThan(IN_TIME_MS);
+    },
+  );
+
+  it.skipIf(process.platform === "win32" || process.getuid?.() === 0)(
+    "a folder that cannot be written costs nothing: same answer, exit 0, in time",
+    async () => {
+      const dir = home();
+      const guard = join(dir, ".agenttrail", "guard");
+      chmodSync(guard, 0o500);
+      const r = await run(["--agent", "claude"], JSON.stringify(claude(SLOW_TEXT)), dir);
+      chmodSync(guard, 0o700);
+      expect(r.stdout).toBe(CLAUDE_ASK);
+      expect(r.status).toBe(0);
+      expect(r.ms).toBeLessThan(IN_TIME_MS);
+      expect(logged(dir)).toEqual([]);
+    },
+  );
+
+  it("unreadable input: one crash line, and nothing of the input in it", async () => {
+    const dir = home(false);
+    const r = await run(["--agent", "codex"], "MARKER /Users/someone/project", dir);
+    expect(parsed(r.stdout).systemMessage).toBe(NOT_CHECKED_MESSAGE);
+    expectOneLine(dir, "crash", "none", "codex");
+  });
 
   it("step-aside: the sentinel from a repository's settings does not silence it", async () => {
     // The sentinel is set, but no AgentTrail OS record exists, so the worker reports that

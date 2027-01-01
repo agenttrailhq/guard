@@ -14,6 +14,13 @@
  * has a bad byte would be a worse bug than the bad byte.
  */
 
+import {
+  NOT_CHECKED_ANSWERS,
+  NOT_CHECKED_CAUSES,
+  type NotCheckedAnswer,
+  type NotCheckedCause,
+} from "./events.js";
+
 /** One recorded decision, as written to `events.jsonl`. */
 export interface DecisionRecord {
   readonly ts: string;
@@ -42,17 +49,17 @@ function readString(rec: Record<string, unknown>, key: string): string | undefin
  * Parse the log. Never throws; unparseable lines are skipped, and so is a line without a
  * string `ruleId`, `decision` or `agent`.
  *
- * Only the LAST `limit` lines are parsed. An unrotated log must not make `status` slow
- * — and the recent-decisions view only ever shows the tail anyway.
+ * The LAST `limit` decisions, oldest first. Lines that are not decisions do not count towards
+ * it, so a run of them cannot push decisions out of view. The log's size cap bounds the read.
  */
 export function parseDecisionLog(text: string | undefined, limit = 500): DecisionRecord[] {
   if (text === undefined) return [];
   const lines = text.split("\n").filter((l) => l.trim().length > 0);
   const out: DecisionRecord[] = [];
-  for (const line of lines.slice(-limit)) {
+  for (let i = lines.length - 1; i >= 0 && out.length < limit; i -= 1) {
     let parsed: unknown;
     try {
-      parsed = JSON.parse(line);
+      parsed = JSON.parse(lines[i] as string);
     } catch {
       continue; // a truncated tail line is expected, not an error
     }
@@ -71,7 +78,63 @@ export function parseDecisionLog(text: string | undefined, limit = 500): Decisio
       agent,
     });
   }
-  return out;
+  return out.reverse();
+}
+
+/** Every answer and cause pair `core/events.ts` can write. */
+const NOT_CHECKED_KEYS: ReadonlySet<string> = new Set(
+  NOT_CHECKED_ANSWERS.flatMap((answer) => NOT_CHECKED_CAUSES.map((cause) => `${answer} ${cause}`)),
+);
+
+/** One app's checks that did not finish. */
+export interface UnfinishedChecks {
+  /** One entry per answer and cause seen, in the order `core/events.ts` lists them. */
+  readonly counts: readonly {
+    readonly answer: NotCheckedAnswer;
+    readonly cause: NotCheckedCause;
+    readonly count: number;
+  }[];
+  /** The newest one's time, in milliseconds. */
+  readonly newest: number;
+}
+
+/**
+ * The checks of `agent`'s calls that did not finish in the last `windowMs`, or `undefined` when
+ * there are none. Counts hook runs: an app can run the hook twice for one action. Never throws.
+ */
+export function unfinishedChecks(
+  text: string | undefined,
+  agent: string,
+  nowMs: number,
+  windowMs: number,
+): UnfinishedChecks | undefined {
+  const seen = new Map<string, number>();
+  let newest = Number.NEGATIVE_INFINITY;
+  for (const line of (text ?? "").split("\n")) {
+    if (!line.includes("not-checked")) continue;
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(line);
+    } catch {
+      continue;
+    }
+    if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) continue;
+    const rec = parsed as Record<string, unknown>;
+    if (rec.event !== "not-checked" || rec.agent !== agent) continue;
+    const at = Date.parse(readString(rec, "ts") ?? "");
+    if (!(at <= nowMs && nowMs - at <= windowMs)) continue;
+    const key = `${readString(rec, "answer")} ${readString(rec, "cause")}`;
+    if (!NOT_CHECKED_KEYS.has(key)) continue;
+    seen.set(key, (seen.get(key) ?? 0) + 1);
+    newest = Math.max(newest, at);
+  }
+  const counts = NOT_CHECKED_ANSWERS.flatMap((answer) =>
+    NOT_CHECKED_CAUSES.flatMap((cause) => {
+      const count = seen.get(`${answer} ${cause}`);
+      return count === undefined ? [] : [{ answer, cause, count }];
+    }),
+  );
+  return counts.length === 0 ? undefined : { counts, newest };
 }
 
 /**

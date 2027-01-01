@@ -505,12 +505,20 @@ describe("Cursor calls, against the built hook run with --agent cursor", () => {
     });
   });
 
-  it("unreadable input → {}, exit 0, and a crash record in the local spool", () => {
+  it("unreadable input → {}, exit 0, a crash record in the local spool and one log line", () => {
     for (const input of ["not json at all", "", "[]"]) {
       const home = scratchHome();
       expect(answerOf(cursorHook(input, home))).toEqual({});
       expect(spooledCrashes(home)).toHaveLength(1);
-      expect(loggedLines(home)).toEqual([]);
+      expect(loggedLines(home)).toEqual([
+        {
+          ts: expect.any(String),
+          event: "not-checked",
+          cause: "crash",
+          answer: "none",
+          agent: "cursor",
+        },
+      ]);
     }
   });
 

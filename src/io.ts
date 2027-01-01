@@ -37,8 +37,9 @@ import {
   unlinkSync,
   writeFileSync,
 } from "node:fs";
+import { mkdir, open } from "node:fs/promises";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 
 /** Everything the guard needs from the outside world. */
 export interface GuardIO {
@@ -111,6 +112,33 @@ export function writeStdoutFlushed(text: string): Promise<void> {
   return new Promise<void>((resolve) => {
     process.stdout.write(text, () => resolve());
   });
+}
+
+/**
+ * Append one line to a file under guard's own folder without blocking this thread, for the
+ * hook's main thread (`hook-deadline.ts`). Resolves whether or not the line was written, and
+ * never rejects. It does not settle while the file system does not answer, so the caller bounds
+ * the wait.
+ *
+ * `O_NONBLOCK` and the regular-file check make a FIFO or a device in the file's place a line
+ * that is not written instead of a wait. A line that would take the file past `maxBytes` is not
+ * written either: making room means rewriting the file, which the next ordinary record does.
+ */
+export async function appendLineAsync(path: string, line: string, maxBytes: number): Promise<void> {
+  try {
+    await mkdir(dirname(path), { recursive: true, mode: 0o700 });
+    const { O_APPEND, O_CREAT, O_WRONLY, O_NONBLOCK = 0 } = constants;
+    const file = await open(path, O_APPEND | O_CREAT | O_WRONLY | O_NONBLOCK, 0o600);
+    try {
+      const stat = await file.stat();
+      if (!stat.isFile() || stat.size + Buffer.byteLength(line, "utf8") > maxBytes) return;
+      await file.appendFile(line, "utf8");
+    } finally {
+      await file.close();
+    }
+  } catch {
+    /* a line that cannot be written is never a reason to fail the hook */
+  }
 }
 
 /** The real process IO. Imported only by entry points, never from `core/`. */

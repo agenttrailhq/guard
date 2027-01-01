@@ -20,6 +20,8 @@
 
 import { spawnSync } from "node:child_process";
 import {
+  accessSync,
+  constants,
   existsSync,
   mkdirSync,
   readdirSync,
@@ -91,6 +93,14 @@ export interface SetupIO {
    * terminal, so a line meant only for a person at a terminal stays silent.
    */
   isTTY?(): boolean;
+  /**
+   * Can this path be written? `undefined` when there is nothing at it. Asks the system, and
+   * writes nothing.
+   *
+   * OPTIONAL, for the same reason as `readdir`. Only `status` uses it, to say when guard's
+   * records cannot be kept.
+   */
+  canWrite?(path: string): boolean | undefined;
 }
 
 /**
@@ -160,6 +170,15 @@ export function createRealSetupIO(): SetupIO {
         return readdirSync(path);
       } catch {
         return undefined;
+      }
+    },
+
+    canWrite(path: string): boolean | undefined {
+      try {
+        accessSync(path, constants.W_OK);
+        return true;
+      } catch (error) {
+        return (error as NodeJS.ErrnoException).code === "ENOENT" ? undefined : false;
       }
     },
 
